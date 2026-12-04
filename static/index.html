@@ -2933,15 +2933,7 @@
       font-variant-numeric: tabular-nums; color: var(--text-primary); margin: 2px 0 10px;
     }
     .cot__total-num small { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; color: var(--text-muted); margin-left: 6px; }
-    .cot__otros { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: var(--fs-sm); color: var(--text-muted); }
-    .cot__otros b { margin-left: 6px; font-weight: var(--fw-semi); color: var(--text-primary); font-variant-numeric: tabular-nums; }
     .cot__pie { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-muted); }
-
-    /* La ficha: pocas líneas, rótulo a la izquierda. */
-    .cot__ficha { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px 16px; margin: 0; font-size: var(--fs-sm); }
-    .cot__ficha dt { color: var(--text-muted); }
-    .cot__ficha dd { margin: 0; color: var(--text-primary); line-height: var(--lh-base); }
-    .cot__ficha dd div + div { margin-top: 2px; }
 
     /* Los avisos. */
     .cot__avisos {
@@ -2951,14 +2943,6 @@
     .cot__avisos > .icon { flex: none; width: 16px; height: 16px; margin-top: 2px; color: var(--text-secondary); }
     .cot__avisos ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
 
-    /* Las tablas: la de la calculadora y las del detalle. */
-    .cot__scroll { overflow-x: auto; }
-    .cot__tabla { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-    .cot__tabla th, .cot__tabla td { padding: 8px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: top; }
-    .cot__tabla th { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-muted); }
-    .cot__tabla .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .cot__det { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
-    .cot__suma td { font-weight: var(--fw-semi); border-bottom: 0; border-top: 1px solid var(--border-default); }
     .cot a.btn { text-decoration: none; }
     .cot__item { padding: 10px 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-sm); }
     .cot__item:first-child { padding-top: 0; }
@@ -2971,34 +2955,9 @@
     @media (max-width: 520px) { .cot__item-cfg { grid-template-columns: 1fr; gap: 0; } .cot__item-cfg + .cot__item-cfg { margin-top: 4px; } }
     .cot__items-total { display: flex; align-items: baseline; gap: 8px; padding-top: 10px; font-size: var(--fs-sm); font-weight: var(--fw-semi); }
     .cot__nota { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
-
-    /* Más detalle: tres desplegables en una tarjeta. */
-    .cot__mas > details + details { border-top: 1px solid var(--border-subtle); }
-    .cot__mas summary {
-      list-style: none; cursor: pointer; display: flex; align-items: center; padding: 10px 0;
-      font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--text-primary);
-    }
-    .cot__mas summary::-webkit-details-marker { display: none; }
-    .cot__mas summary::after { content: '+'; margin-left: auto; color: var(--text-muted); font-weight: var(--fw-medium); }
-    .cot__mas details[open] > summary::after { content: '−'; }
-    .cot__mas details[open] { padding-bottom: 10px; }
-    .cot__mas h4 { font-size: var(--fs-sm); font-weight: var(--fw-semi); margin: 14px 0 4px; color: var(--text-primary); }
-    .cot__mas p { margin: 0 0 10px; font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--text-secondary); }
-    .cot__cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 16px; margin: 0; }
-    .cot__cifras dt { font-size: var(--fs-xs); color: var(--text-muted); }
-    .cot__cifras dd { margin: 2px 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; }
-    .cot__supuestos { margin: 0; padding-left: 16px; display: grid; gap: 6px; font-size: var(--fs-sm); line-height: var(--lh-base); }
-    .cot__tag {
-      display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--accent-tint);
-      color: var(--text-secondary); font-size: var(--fs-xs); vertical-align: middle;
-    }
     @media (max-width: 960px) {
       .cot { grid-template-columns: 1fr; }
       .cot__form { position: static; max-height: none; overflow: visible; padding-right: 0; }
-    }
-    @media (max-width: 520px) {
-      .cot__ficha { grid-template-columns: 1fr; gap: 2px 0; }
-      .cot__ficha dd { margin-bottom: 8px; }
     }
   </style>
 </head>
@@ -3334,7 +3293,10 @@
                     <div class="cot__vol"><input class="form-input" type="number" data-f="cantidad" min="0" step="any" aria-label="Volumen"><select class="form-select" data-f="unidad" data-opciones="unidad" aria-label="Unidad"></select></div>
                   </div>
                   <label class="cot__campo" data-si-unidad hidden><span>Bytes por evento</span><input class="form-input" type="number" data-f="bytes_por_evento" min="20" step="1" placeholder="500"></label>
-                  <label class="cot__campo"><span>Horario</span><select class="form-select" data-f="horario" data-opciones="horario"></select></label>
+                  <!-- "Horario" se leía como "el cluster se apaga": no se apaga. Lo que
+                       importa es cuándo llegan, porque define el pico de escritura y los
+                       días con datos que ocupan disco. -->
+                  <label class="cot__campo" title="El cluster corre las 24 h: esto define el pico que tiene que escribir y los días con datos que ocupan disco"><span>Cuándo llegan los logs</span><select class="form-select" data-f="horario" data-opciones="horario"></select></label>
                   <div class="cot__par">
                     <label class="cot__campo"><span>Retención</span><select class="form-select" data-f="retencion_dias">
                       <option value="7">7 días</option><option value="15">15 días</option><option value="30">30 días</option><option value="60">60 días</option>
@@ -8800,11 +8762,9 @@
     // /api/v1/cotizador/valores: las opciones, los flavors y los precios.
     let _cotIniciado = false, _cotTimer = null, _cotUltimo = null, _cotPedido = 0, _cotValores = null;
     const _cotNum = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-    const _cotDec = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
     const _cotCent = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const _cotUsd = (v) => `US$ ${_cotNum.format(Math.round(v))}`;
     const _cotUsdC = (v) => `US$ ${_cotCent.format(v)}`;
-    const _cotGb = (x) => x >= 1000 ? `${_cotDec.format(x / 1000)} TB` : `${_cotNum.format(x)} GB`;
     const _COT_SI_NO = new Set(['respaldo', 'respuesta_corta']);
     const _COT_TEXTO = new Set(['resto', 'disco_hot', 'masters', 'flavor_hot', 'flavor_cold', 'criticidad', 'viejo', 'origen', 'pago']);
     const _COT_VACIO_ES_AUTO = new Set(['nodos_hot', 'disco_hot_gb', 'nodos_cold']);
@@ -8995,41 +8955,20 @@
         </section>`;
     }
 
-    const _COT_MODOS = { mensual: ['Mensual', '/ mes'], anual: ['Anual', '/ año'], por_hora: ['Por hora', '/ mes'] };
+    const _COT_MODOS = { mensual: ['Mensual', '/ mes'], anual: ['Anual', '/ año'], por_hora: ['Pago por uso', '/ mes'] };
 
+    // El resultado es el total y lo que hay que cargar en la calculadora de
+    // Huawei; nada más. La ficha, las cifras del pico, la tabla de costos, el
+    // primer año mes a mes y los supuestos eran datos que el SA no usaba para
+    // cotizar: siguen en la API (y en lo que copia «Copiar»), no en la vista.
+    // Los avisos que quedan son los que cambian la cotización (`r.avisos`); los
+    // consejos de operación (`r.consejos`) no se muestran.
     function cotizacionHTML(r) {
-      const v = r.volumen, c = r.cluster, a = r.anual, e = r.entrada, fs = r.fuentes || [], ap = r.a_pagar;
-      const varias = fs.length > 1;
-      const montos = { mensual: r.total_mes, anual: a.anio_siguiente_pago_anual, por_hora: a.por_hora_mes };
+      const ap = r.a_pagar;
       const [titulo, sufijo] = _COT_MODOS[ap.modo] || _COT_MODOS.mensual;
-      const otros = Object.keys(_COT_MODOS).filter(k => k !== ap.modo)
-        .map(k => `<span>${_COT_MODOS[k][0]}<b>${_cotUsd(montos[k])}</b> ${_COT_MODOS[k][1]}</span>`).join('')
-        + `<span>Primer año<b>${_cotUsd(a.primer_anio)}</b></span>`;
-      const ficha = r.ficha.map(f => `<dt>${escapeHtml(f.que)}</dt><dd>${f.lineas.map(l => `<div>${escapeHtml(l)}</div>`).join('')}</dd>`).join('');
       const avisos = r.avisos.length ? `<div class="cot__avisos" role="note">${icon('alert-triangle')}`
         + `<ul>${r.avisos.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : '';
-      const cifras = [
-        ['Eventos/s en el pico', _cotNum.format(v.eventos_s_pico)],
-        ['Log en el pico', `${_cotDec.format(v.mb_s_pico)} MB/s`],
-        ['Uso en el pico', `${Math.round(c.uso_pico * 100)} %`],
-        varias ? ['Shards por día', `${c.shards}, en ${fs.length} índices`]
-          : ['Shards por índice', `${c.shards} de ${_cotNum.format(c.gb_por_shard)} GB`],
-      ];
-      if (r.enlace.tipo !== 'interno') cifras.push(['Red en el pico', `${_cotNum.format(r.enlace.mbit_pico)} Mbit/s`]);
-      const fuentes = !varias ? '' : '<h4>Las fuentes</h4><div class="cot__scroll"><table class="cot__tabla"><thead><tr><th>Fuente</th>'
-        + '<th class="n">Por día</th><th class="n">Pico</th><th class="n">En hot</th><th class="n">Se guarda</th><th class="n">Shards</th></tr></thead><tbody>'
-        + fs.map(f => `<tr><td>${escapeHtml(f.nombre)}</td><td class="n">${_cotGb(f.gb_dia)}</td>`
-          + `<td class="n">${_cotDec.format(f.mb_s_pico)} MB/s</td><td class="n">${f.dias_hot} días</td>`
-          + `<td class="n">${f.retencion_dias} días</td><td class="n">${f.shards} por día</td></tr>`).join('')
-        + '</tbody></table></div>';
-      const costos = r.costos.map(x => `<tr><td>${escapeHtml(x.concepto)}<span class="cot__det">${escapeHtml(x.detalle)}</span></td>`
-        + `<td class="n">${_cotUsd(x.usd)}</td></tr>`).join('');
-      const conViejo = r.progresion.some(m => m.gb_viejo > 0);
-      const viejo = e.resto === 'cold' ? 'En nodos cold' : 'Congelados';
-      const meses = r.progresion.map(m => `<tr><td>Mes ${m.mes}</td><td class="n">${_cotGb(m.gb_hot)}</td>`
-        + (conViejo ? `<td class="n">${_cotGb(m.gb_viejo)}</td>` : '')
-        + (e.respaldo ? `<td class="n">${_cotGb(m.gb_respaldo)}</td>` : '') + `<td class="n">${_cotUsd(m.usd)}</td></tr>`).join('');
-      const aMano = (c.a_mano || []).length ? ' <span class="cot__tag">Hardware elegido a mano</span>' : '';
+      const aMano = (r.cluster.a_mano || []).length ? ' Hardware elegido a mano.' : '';
       return `
         <div class="cot__total">
           <div class="cot__total-cab">
@@ -9038,39 +8977,10 @@
             <button type="button" class="btn btn-secondary btn-sm" id="cot-copiar">${icon('copy')} Copiar</button>
           </div>
           <div class="cot__total-num">${_cotUsd(ap.usd)}<small>${sufijo}</small></div>
-          <div class="cot__otros">${otros}</div>
-          <div class="cot__pie">${escapeHtml(_cotPrecios(r.precios))}, sin impuestos.</div>
+          <div class="cot__pie">${escapeHtml(_cotPrecios(r.precios))}, sin impuestos.${aMano}</div>
         </div>
-        <section class="settings-card">
-          <div class="settings-card__head">
-            <span class="settings-card__tile">${icon('layers')}</span>
-            <div class="settings-card__title">Dimensionamiento</div>
-          </div>
-          <dl class="cot__ficha">${ficha}</dl>
-        </section>
         ${avisos}
-        ${_cotCalculadoraHTML(r.calculadora)}
-        <section class="settings-card cot__mas">
-          <details>
-            <summary>Detalle técnico</summary>
-            <p>${escapeHtml(r.resumen)}.${aMano}</p>
-            <dl class="cot__cifras">${cifras.map(([k, val]) => `<div><dt>${escapeHtml(k)}</dt><dd>${escapeHtml(val)}</dd></div>`).join('')}</dl>
-            ${fuentes}
-            <h4>Costo por mes</h4>
-            <div class="cot__scroll"><table class="cot__tabla"><tbody>${costos}`
-              + `<tr class="cot__suma"><td>Total</td><td class="n">${_cotUsd(r.total_mes)}</td></tr></tbody></table></div>
-          </details>
-          <details>
-            <summary>Primer año, mes a mes</summary>
-            <div class="cot__scroll"><table class="cot__tabla"><thead><tr><th>Mes</th><th class="n">En hot</th>`
-              + (conViejo ? `<th class="n">${viejo}</th>` : '')
-              + (e.respaldo ? '<th class="n">En el respaldo</th>' : '') + `<th class="n">Costo</th></tr></thead><tbody>${meses}</tbody></table></div>
-          </details>
-          <details>
-            <summary>Supuestos</summary>
-            <ul class="cot__supuestos">${r.supuestos.map(s => `<li><strong>${escapeHtml(s.que)}.</strong> ${escapeHtml(s.fuente)}</li>`).join('')}</ul>
-          </details>
-        </section>`;
+        ${_cotCalculadoraHTML(r.calculadora)}`;
     }
 
     function textoDeLaCotizacion(r) {
@@ -9095,7 +9005,7 @@
         '',
         `Total: ${_cotUsd(ap.usd)} ${ap.periodo}.`,
         `Mensual: ${_cotUsd(r.total_mes)}. Anual: ${_cotUsd(a.anio_siguiente_pago_anual)}. `
-          + `Por hora: ${_cotUsd(a.por_hora_mes)} por mes. Primer año: ${_cotUsd(a.primer_anio)}.`,
+          + `Pago por uso: ${_cotUsd(a.por_hora_mes)} por mes. Primer año: ${_cotUsd(a.primer_anio)}.`,
         `Cluster: ${r.resumen}.`,
       ];
       if (r.avisos.length) lineas.push('', 'Avisos:', ...r.avisos.map(x => `- ${x}`));

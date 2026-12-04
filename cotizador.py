@@ -186,7 +186,7 @@ ORIGEN: dict[str, tuple[str, str]] = {
 PAGO: dict[str, str] = {
     "mensual": "Mensual",
     "anual": "Anual",
-    "por_hora": "Por hora",
+    "por_hora": "Pago por uso",
 }
 SIMPLE: dict[str, Any] = {"criticidad": "alta", "viejo": "lento", "origen": "misma_region", "pago": "mensual"}
 FUENTE_SIMPLE: dict[str, Any] = {
@@ -856,7 +856,10 @@ def cotizar(datos: dict) -> dict[str, Any]:
               if e[k] not in ("auto", 0)] + (["disco_hot"] if e["disco_hot"] != "ultra" else []) \
         + (["masters"] if e["masters"] != "regla" else [])
 
-    avisos = []
+    # Los avisos son lo que cambia la cotización (no alcanza, falta algo, no va
+    # incluido): se muestran. Los consejos de operación van aparte y la vista no
+    # los muestra: el cotizador es completar el formulario y leer el total.
+    avisos, consejos = [], []
     if uso_pico > 0.8:
         avisos.append(f"El pico usaría cerca del {_pct(uso_pico)} de la escritura medida: sumá nodos o hacé una prueba de carga.")
     elif hot["nodos"] < hot["escritura"]:
@@ -876,15 +879,15 @@ def cotizar(datos: dict) -> dict[str, Any]:
         avisos.append(f"El histórico no entra: hacen falta unos {_miles(cold['disco_necesario_gb'])} GB por nodo cold y el "
                       f"flavor admite {_miles(cold['disco_gb'])}.")
     if e["disco_hot"] == "high":
-        avisos.append("Lo medido fue con disco Ultra-high I/O: con High I/O, validá la escritura.")
+        consejos.append("Lo medido fue con disco Ultra-high I/O: con High I/O, validá la escritura.")
     if e["replicas"] == 0:
-        avisos.append("Sin réplica: si cae un servidor, sus datos no se consultan hasta que vuelve.")
+        consejos.append("Sin réplica: si cae un servidor, sus datos no se consultan hasta que vuelve.")
     if azs == 3:
-        avisos.append("Con 3 AZ, cada tipo de nodo va de a 3: confirmá que la región tiene 3 AZ.")
+        consejos.append("Con 3 AZ, cada tipo de nodo va de a 3: confirmá que la región tiene 3 AZ.")
     if hay_resto and not e["respaldo"]:
-        avisos.append("El histórico guarda una sola copia: sin respaldo no hay de dónde recuperarlo.")
+        consejos.append("El histórico guarda una sola copia: sin respaldo no hay de dónde recuperarlo.")
     if hay_resto and e["resto"] == "congelados" and e["respaldo"]:
-        avisos.append("Respaldá cada índice antes de congelarlo: después es 10 veces más lento.")
+        consejos.append("Respaldá cada índice antes de congelarlo: después es 10 veces más lento.")
     if e["enlace"] == "publico" and enlace["mbit_pico"] > MAX_PUBLICO_MBIT:
         avisos.append(f"El pico pide {_miles(enlace['mbit_pico'])} Mbit/s y el acceso público llega a {MAX_PUBLICO_MBIT}: "
                       "usá una VPN.")
@@ -978,6 +981,7 @@ def cotizar(datos: dict) -> dict[str, Any]:
         "progresion": progresion,
         "enlace": enlace,
         "avisos": avisos,
+        "consejos": consejos,
         "supuestos": [{"que": a, "fuente": b} for a, b in supuestos],
         "precios": {**{k: v for k, v in p.items() if k != "flavors"},
                     "flavors": {k: {"vcpu": v[0], "ram": v[1], "usd_mes": p["flavors"][k]} for k, v in FLAVORS.items()}},

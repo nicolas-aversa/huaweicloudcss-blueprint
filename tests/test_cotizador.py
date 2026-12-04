@@ -75,7 +75,7 @@ def test_tres_az():
     c = r["cluster"]
     assert c["hot"]["nodos"] % 3 == 0 and c["clientes"] in (0, 3, 6)
     assert "repartidos en 3 AZ" in r["resumen"]
-    assert any("3 AZ" in a for a in r["avisos"])
+    assert any("3 AZ" in a for a in r["consejos"])
 
 
 def test_los_dias_hot_no_pasan_la_retencion():
@@ -110,10 +110,11 @@ def test_si_lo_viejo_no_entra_en_32_cold_lo_dice():
 def test_avisos():
     r = _fix(60, retencion_dias=30, dias_hot=7, enlace="publico", respaldo=True)
     assert any("acceso público llega a 200" in a for a in r["avisos"])
-    assert any("antes de congelarlo" in a for a in r["avisos"])
+    assert any("antes de congelarlo" in a for a in r["consejos"]), "un consejo de operación, no un aviso"
+    assert not any("antes de congelarlo" in a for a in r["avisos"])
     assert r["enlace"]["contratado_mbit"] == 200
     sin = cotizador.cotizar({"gb_por_dia": 10, "retencion_dias": 30, "dias_hot": 7, "respaldo": False, "replicas": 0})
-    assert any("una sola copia" in a for a in sin["avisos"]) and any("Sin réplica" in a for a in sin["avisos"])
+    assert any("una sola copia" in a for a in sin["consejos"]) and any("Sin réplica" in a for a in sin["consejos"])
 
 
 def test_la_vpn_cuesta_el_lado_del_cluster_y_la_respuesta_corta_baja_el_trafico():
@@ -181,7 +182,7 @@ def test_disco_high_y_masters_siempre():
     r = cotizador.cotizar({"gb_por_dia": 10, "disco_hot": "high", "masters": "siempre"})
     assert r["cluster"]["masters"] == 3
     assert any(c["detalle"].endswith("High I/O") for c in r["costos"] if c["concepto"] == "Disco de los nodos hot")
-    assert any("Ultra-high I/O" in a for a in r["avisos"])
+    assert any("Ultra-high I/O" in a for a in r["consejos"])
 
 
 def test_cold_a_mano():
@@ -354,25 +355,18 @@ const check = (n, c, x) => { if (!c) fallos.push(n + (x === undefined ? '' : ' -
 const r = {UNA};
 let html = cotizacionHTML(r), texto = textoDeLaCotizacion(r);
 check('el total', html.includes('US$ 2.953') && html.includes('Total mensual'), html.slice(0, 400));
-check('el dimensionamiento', html.includes('Dimensionamiento') && html.includes('2 copias en 2 zonas')
-  && html.includes('4 × 16 vCPU · 64 GB · 1.300 GB de disco'), html);
+check('solo el total, los avisos y la calculadora', !html.includes('Dimensionamiento') && !html.includes('Detalle técnico')
+  && !html.includes('Primer año') && !html.includes('Supuestos') && !html.includes('Anual'), html);
+check('sin los consejos', !html.includes('UN CONSEJO'), html);
 check('la calculadora', html.includes('Calculadora de Huawei Cloud') && html.includes('ess.spec-16u64g | 16vCPUs | 64GB × 4')
   && html.includes('Ultra-high I/O | 1300GB × 4') && html.includes('Total · LA-Santiago'), html);
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
-check('el cluster', html.includes('4 nodos hot de 16 vCPU'), html);
-check('uso en el pico', html.includes('74 %'));
-check('los doce meses', (html.match(/<td>Mes \d+<\/td>/g) || []).length === 12);
-check('con respaldo, su columna', html.includes('En el respaldo'));
-check('sin lo viejo, sin su columna', !html.includes('<th class="n">Congelados</th>'));
 check('los avisos', html.includes('cot__avisos'));
-check('una fuente, sin tabla de fuentes', !html.includes('Las fuentes'));
 check('precios de lista', html.includes('Precios de lista de LA-Santiago'));
 check('el texto', texto.includes('Total: US$ 2.953 por mes.') && texto.includes('Cluster: 4 nodos hot') && texto.includes('Lo que se pidió:')
-  && texto.includes('Cloud Search Service 1 · Nodos Hot · Monthly · 1 month'), texto);
+  && texto.includes('Cloud Search Service 1 · Nodos Hot · Monthly · 1 month') && texto.includes('Pago por uso:'), texto);
 const v = {VARIAS};
 html = cotizacionHTML(v); texto = textoDeLaCotizacion(v);
-check('varias: la tabla', html.includes('Las fuentes') && html.includes('Firewall') && html.includes('Aplicaciones &amp; web'), html);
-check('varias: lo viejo', html.includes('<th class="n">Congelados</th>'));
 check('varias: precios a mano', html.includes('Precios cargados a mano para Otra región'));
 check('varias: hardware a mano', html.includes('Hardware elegido a mano'));
 check('varias: el texto', texto.includes('- Firewall: ') && texto.includes('precios cargados a mano'), texto);
@@ -387,6 +381,7 @@ def test_la_vista_pinta_la_cotizacion(tmp_path):
     una = cotizador.cotizar({**FIX, "gb_por_dia": 240, "retencion_dias": 7, "dias_hot": 7, "respaldo": True})
     assert round(una["total_mes"], 2) == round(una["calculadora"]["total"], 2)
     una["avisos"] = una["avisos"] or ["algo"]
+    una["consejos"] = ["UN CONSEJO"]
     varias = cotizador.cotizar({"fuentes": [{"nombre": "Firewall", "gb_por_dia": 100, "retencion_dias": 90},
                                             {"nombre": "Aplicaciones & web", "gb_por_dia": 30}],
                                 "nodos_hot": 6, "precios": {"region": "Otra región"}})
@@ -395,3 +390,12 @@ def test_la_vista_pinta_la_cotizacion(tmp_path):
                       .replace("{VARIAS}", json.dumps(varias)), encoding="utf-8")
     p = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+def test_el_formulario_no_habla_de_horario_ni_de_por_hora():
+    """«Horario» se leía como «el cluster se apaga» (no se apaga: corre 24 h) y
+    «Por hora» como un cluster que se prende por horas (es el pago por uso)."""
+    vista = _vista(_INDEX.read_text(encoding="utf-8"))
+    assert "<span>Cuándo llegan los logs</span>" in vista and "<span>Horario</span>" not in vista
+    assert "El cluster corre las 24 h" in vista
+    assert cotizador.PAGO["por_hora"] == "Pago por uso"
