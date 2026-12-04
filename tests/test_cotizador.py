@@ -299,10 +299,20 @@ def test_la_calculadora_como_la_muestra_huawei():
     hot = items["Nodos Hot"]
     assert (hot["servicio_n"], hot["region"], hot["az"], hot["modo"], hot["cantidad"]) == (
         "Cloud Search Service 1", "LA-Santiago", "General AZ", "Monthly", "1 month")
-    assert hot["campos"][0][1] == "x86 | General computing | ess.spec-16u64g | 16vCPUs | 64GB × 4"
-    assert hot["campos"][1][1] == "Ultra-high I/O | 4980GB × 4"
-    assert items["VPN"]["campos"][0][1:] == ["Professional 1", 209.0], "el gateway con pago mensual, como en la calculadora"
-    assert items["Elastic IP VPN"]["campos"][1][1] == "2"
+    # En el orden y con los nombres del formulario de la calculadora (leído de
+    # la calculadora pública el 2026-12-04), un valor por campo.
+    assert [k for k, _, _ in hot["campos"]] == ["Billing Mode", "Nodes", "CPU Architecture", "Node Specifications",
+                                              "Node Storage Type", "Storage Capacity", "Enable storage and computing separation",
+                                              "Standard cold storage capacity", "Required Duration"]
+    campos = {k: v for k, v, _ in hot["campos"]}
+    assert campos["Node Specifications"] == "General computing · ess.spec-16u64g (16 vCPUs, 64 GB)"
+    assert (campos["Nodes"], campos["Storage Capacity"], campos["Billing Mode"], campos["Required Duration"]) == (
+        "4", "4980 GB", "Yearly/Monthly", "1 month")
+    vpn = {k: (v, usd) for k, v, usd in items["VPN"]["campos"]}
+    assert vpn["Specification"] == ("Professional 1", 209.0), "el gateway con pago mensual, como en la calculadora"
+    assert {k: v for k, v, _ in items["Elastic IP VPN"]["campos"]}["EIP Quantity"] == "2"
+    obs = {k: v for k, v, _ in items["Respaldo"]["campos"]}
+    assert obs["Storage Duration"] == "1 month", "OBS por uso va en meses, no en horas"
     por_hora = cotizador.cotizar({"fuentes": [FIX_SIMPLE], "origen": "otro_lugar", "pago": "por_hora"})
     vpn = next(it for it in por_hora["calculadora"]["items"] if it["descripcion"] == "VPN")
     assert (vpn["modo"], vpn["usd"]) == ("Pay-per-use", pytest.approx(0.33 * 730))
@@ -364,13 +374,17 @@ check('sin los consejos', !html.includes('UN CONSEJO'), html);
 check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos hot')
   && html.includes('4 × 16 vCPU · 64 GB · 1.300 GB de disco'), html);
 check('la calculadora, plegada', html.includes('<details class="cot__cargar">'), html);
-check('la calculadora', html.includes('Calculadora de Huawei Cloud') && html.includes('ess.spec-16u64g | 16vCPUs | 64GB × 4')
-  && html.includes('Ultra-high I/O | 1300GB × 4') && html.includes('Total · LA-Santiago'), html);
+check('la calculadora', html.includes('Calculadora de Huawei Cloud')
+  && html.includes('<dt>Node Specifications</dt><dd>General computing · <span class="cot__nw">ess.spec-16u64g</span>'
+    + ' (16 vCPUs, 64 GB)</dd>')
+  && html.includes('<dt>Storage Capacity</dt><dd>1300 GB</dd>') && html.includes('Total · LA-Santiago')
+  && html.includes('Region <b>LA-Santiago</b>'), html);
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
 check('los avisos', html.includes('cot__avisos'));
 check('precios de lista', html.includes('Precios de lista de LA-Santiago'));
 check('el texto', texto.includes('Total: US$ 2.953 por mes.') && texto.includes('Cluster: 4 nodos hot') && texto.includes('Lo que se pidió:')
-  && texto.includes('Cloud Search Service 1 · Nodos Hot · Monthly · 1 month') && texto.includes('Pago por uso:'), texto);
+  && texto.includes('- Cloud Search Service 1 (Nodos hot): ') && texto.includes('    Required Duration: 1 month')
+  && texto.includes('Pago por uso:'), texto);
 const v = {VARIAS};
 html = cotizacionHTML(v); texto = textoDeLaCotizacion(v);
 check('varias: precios a mano', html.includes('Precios cargados a mano para Otra región'));
@@ -430,7 +444,7 @@ def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
     assert [it["servicio_n"] for it in items] == ["Cloud Search Service 1", "Object Storage Service 1"]
     campos = {k: v for k, v, _ in items[0]["campos"]}
     assert campos["Enable storage and computing separation"] == "Enable"
-    assert campos["Standard cold storage capacity"] == "1530GB"
+    assert campos["Standard cold storage capacity"] == "1530 GB"
     assert not any("Frozen" in k for it in items for k, _, _ in it["campos"])
     assert not any(it.get("nota") for it in items), "la calculadora sí lo tiene: sin la nota de sumarlo aparte"
     assert r["calculadora"]["notas"] == ["En la consola de CSS no se activa al crear el cluster: se usa al congelar los índices."]

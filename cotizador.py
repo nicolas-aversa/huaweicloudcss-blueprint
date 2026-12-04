@@ -574,11 +574,6 @@ FAMILIAS = {"4u8g": "Compute-intensive", "8u16g": "Compute-intensive", "4u16g": 
 CALCULADORA_URL = "https://www.huaweicloud.com/intl/en-us/pricing/calculator.html"
 
 
-def _tipo_en_calculadora(clave: str, n: int) -> str:
-    vcpu, ram, _, _ = FLAVORS[clave]
-    return f"x86 | {FAMILIAS.get(clave, '')} | ess.spec-{clave} | {vcpu}vCPUs | {ram}GB × {n}"
-
-
 def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: str) -> dict[str, Any]:
     """Qué cargar en la calculadora de Huawei Cloud, ítem por ítem, con los campos
     que ella muestra y el precio que tendría que dar cada uno en el modo de pago
@@ -587,6 +582,12 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     modo, cantidad = MODOS_CALCULADORA[pago]
     anual, por_hora = pago == "anual", pago == "por_hora"
     por_uso = "8760 hours" if anual else "730 hours"     # lo que se paga por uso, en el período
+    # Los campos van en el orden y con los nombres del formulario de la
+    # calculadora (leído de la calculadora pública el 2026-12-04), un valor por
+    # renglón: así se carga de arriba abajo sin buscar nada.
+    modo_cal = "Pay-per-use" if por_hora else "Yearly/Monthly"
+    horas = por_uso.replace("hours", "hour")             # la calculadora dice «hour»
+    duracion = horas if por_hora else "1 year" if anual else "1 month"
     meses = 12 if anual else 1
     items: list[dict] = []
 
@@ -599,10 +600,16 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
             usd_nodos *= 1 + p["recargo_por_hora"]
         vcpu, ram = FLAVORS[clave][:2]
         items.append({"servicio": "Cloud Search Service", "descripcion": descripcion, "modo": modo, "cantidad": cantidad,
-                      "campos": [["Type", _tipo_en_calculadora(clave, n), usd_nodos],
-                                 ["Node Storage Type", f"{disco} | {disco_gb}GB × {n}", usd_disco]]
+                      "campos": [["Billing Mode", modo_cal, 0.0],
+                                 ["Nodes", str(n), 0.0],
+                                 ["CPU Architecture", "x86", 0.0],
+                                 ["Node Specifications", f"{FAMILIAS.get(clave, '')} · ess.spec-{clave} ({vcpu} vCPUs, {ram} GB)",
+                                  usd_nodos],
+                                 ["Node Storage Type", disco, 0.0],
+                                 ["Storage Capacity", f"{disco_gb} GB", usd_disco]]
                       + ([["Enable storage and computing separation", "Enable", 0.0],
-                          ["Standard cold storage capacity", f"{round(frio_gb)}GB", usd_frio]] if frio_gb else []),
+                          ["Standard cold storage capacity", f"{round(frio_gb)} GB", usd_frio]] if frio_gb else [])
+                      + [["Required Duration", duracion, 0.0]],
                       "usd": usd_nodos + usd_disco + usd_frio,
                       "lineas": [{"que": items_que(descripcion), "usd": usd_nodos + usd_disco,
                                   "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco"}]
@@ -632,31 +639,46 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
             tb = math.ceil(lleno["obs_gb"] / 1024 - 1e-9)
             items.append({"servicio": "Object Storage Service", "descripcion": "Respaldo", "modo": "Yearly", "cantidad": "1 year",
                           "que": "Respaldo en OBS", "detalle": f"{tb} TB por año",
-                          "campos": [["Storage Space", f"{tb}TB", tb * p["obs_tb_anio"]]], "usd": tb * p["obs_tb_anio"]})
+                          "campos": [["Billing Mode", "Yearly/Monthly", 0.0], ["Product Type", "Object storage", 0.0],
+                                     ["Package Type", "Standard single-AZ storage", 0.0], ["Storage Space", "1TB", 0.0],
+                                     ["Required Duration", "1 year", 0.0], ["Quantity", str(tb), tb * p["obs_tb_anio"]]],
+                          "usd": tb * p["obs_tb_anio"]})
         else:
             items.append({"servicio": "Object Storage Service", "descripcion": "Respaldo", "modo": "Pay-per-use",
                           "que": "Respaldo en OBS", "detalle": f"{_miles(lleno['obs_gb'])} GB",
-                          "cantidad": por_uso, "campos": [["Storage Space", f"Standard | {round(lleno['obs_gb'])}GB", lleno["obs"]]],
+                          "cantidad": "1 month",
+                          "campos": [["Billing Mode", "Pay-per-use", 0.0], ["Product Type", "Object storage", 0.0],
+                                     ["Storage Class", "Standard", 0.0], ["Data Redundancy Policy", "Single-AZ storage", 0.0],
+                                     ["Storage Space", f"{round(lleno['obs_gb'])} GB", lleno["obs"]],
+                                     ["Storage Duration", "1 month", 0.0]],
                           "usd": lleno["obs"]})
     if enlace["tipo"] == "vpn":
         gateway = enlace["gateway_por_hora"] if por_hora else enlace["gateway_mes"] * meses
         items.append({"servicio": "Virtual Private Network", "descripcion": "VPN", "modo": "Pay-per-use" if por_hora else "Monthly",
                       "que": "VPN", "detalle": "gateway Professional 1",
                       "cantidad": "730 hours" if por_hora else "12 months" if anual else "1 month",
-                      "campos": [["Specification", "Professional 1", gateway]], "usd": gateway})
+                      "campos": [["Billing Mode", modo_cal, 0.0], ["VPN Edition", "Enterprise", 0.0],
+                                 ["Mode", "Site-to-Cloud", 0.0], ["Network Type", "Public network", 0.0],
+                                 ["Specification", "Professional 1", gateway],
+                                 ["Required Duration", "730 hour" if por_hora else "1 year" if anual else "1 month", 0.0]],
+                      "usd": gateway})
         trafico, eips = enlace["trafico_usd"] * meses, enlace["eips_usd"] * meses
         items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP VPN", "modo": "Pay-per-use", "cantidad": por_uso,
                       "que": "Tráfico de la VPN", "detalle": f"{_miles(enlace['vuelta_gb_mes'] * meses)} GB y 2 IP públicas",
-                      "campos": [["Bandwidth Price", f"Dedicated | Dynamic BGP | Traffic | {round(enlace['vuelta_gb_mes'] * meses)}GB", trafico],
-                                 ["EIP Price", "2", eips]],
+                      "campos": [["Billing Mode", "Pay-per-use", 0.0], ["Product Type", "Dedicated", 0.0],
+                                 ["Routing Type", "Dynamic BGP", 0.0], ["Billed By", "Traffic", 0.0],
+                                 ["Traffic", f"{round(enlace['vuelta_gb_mes'] * meses)} GB", trafico],
+                                 ["EIP Quantity", "2", eips], ["IP Required Duration", horas, 0.0]],
                       "usd": trafico + eips})
     elif enlace["tipo"] == "publico":
         usd = enlace["usd"] * meses
         items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP acceso público", "modo": "Monthly",
                       "que": "Acceso público", "detalle": f"{enlace['contratado_mbit']} Mbit/s",
                       "cantidad": "12 months" if anual else "1 month",
-                      "campos": [["Bandwidth Price", f"Dedicated | Dynamic BGP | Bandwidth | {enlace['contratado_mbit']}Mbit/s", usd],
-                                 ["EIP Price", "1", 0.0]],
+                      "campos": [["Billing Mode", "Yearly/Monthly", 0.0], ["Product Type", "Dedicated", 0.0],
+                                 ["Routing Type", "Dynamic BGP", 0.0], ["Billed By", "Bandwidth", 0.0],
+                                 ["Bandwidth", f"{enlace['contratado_mbit']} Mbit/s", usd], ["EIP Quantity", "1", 0.0],
+                                 ["Required Duration", "1 year" if anual else "1 month", 0.0]],
                       "usd": usd})
     # Numerados como en el export: «Cloud Search Service 1», «Elastic IP 2»...
     vistos: dict[str, int] = {}

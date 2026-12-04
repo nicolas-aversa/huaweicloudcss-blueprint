@@ -2958,9 +2958,16 @@
     .cot__item-desc { color: var(--text-muted); }
     .cot__item-usd { font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cot__item-modo { margin: 2px 0 6px; font-size: var(--fs-xs); color: var(--text-muted); }
-    .cot__item-cfg { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 8px; line-height: var(--lh-base); color: var(--text-primary); overflow-wrap: anywhere; }
-    .cot__item-cfg span { color: var(--text-muted); }
-    @media (max-width: 520px) { .cot__item-cfg { grid-template-columns: 1fr; gap: 0; } .cot__item-cfg + .cot__item-cfg { margin-top: 4px; } }
+    .cot__item-cfg {
+      display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 5px 14px; margin: 8px 0 0;
+      line-height: var(--lh-tight); overflow-wrap: break-word;
+    }
+    .cot__item-cfg dt { color: var(--text-muted); }
+    .cot__item-cfg dd { margin: 0; color: var(--text-primary); }
+    .cot__nw { white-space: nowrap; }
+    .cot__region { margin: 0 0 10px; font-size: var(--fs-xs); color: var(--text-muted); }
+    .cot__region b { font-weight: var(--fw-semi); color: var(--text-primary); }
+    @media (max-width: 520px) { .cot__item-cfg { grid-template-columns: 1fr; gap: 0; } .cot__item-cfg dd { margin-bottom: 6px; } }
     .cot__items-total { display: flex; align-items: baseline; gap: 8px; padding-top: 10px; font-size: var(--fs-sm); font-weight: var(--fw-semi); }
     .cot__nota { margin: 8px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     @media (max-width: 960px) {
@@ -8880,15 +8887,21 @@
       const filas = cal.items.map(it => {
         if (it.nota) notas.push(it.nota);
         const marca = it.nota ? '*'.repeat(notas.length) : '';
+        // Los campos vienen en el orden del formulario de la calculadora, uno por
+        // renglón (el modo de pago y la duración también son campos).
+        const que = (it.lineas && it.lineas[0] && it.lineas[0].que) || it.descripcion;
         return `<div class="cot__item"><div class="cot__item-cab"><strong>${escapeHtml(it.servicio_n)}${marca}</strong>`
-          + `<span class="cot__item-desc">${escapeHtml(it.modo)} · ${escapeHtml(it.cantidad)}</span><span class="cot__spacer"></span>`
+          + `<span class="cot__item-desc">${escapeHtml(que)}</span><span class="cot__spacer"></span>`
           + `<span class="cot__item-usd">${_cotUsdC(it.usd)}</span></div>`
-          + it.campos.map(([k, val]) => `<div class="cot__item-cfg"><span>${escapeHtml(k)}</span>${escapeHtml(val)}</div>`).join('')
+          // El nombre del flavor no se corta en el guion («ess.spec-» / «4u32g»).
+          + `<dl class="cot__item-cfg">${it.campos.map(([k, val]) => `<dt>${escapeHtml(k)}</dt><dd>`
+            + `${escapeHtml(val).replace(/(ess\.spec-[\w.]+)/g, '<span class="cot__nw">$1</span>')}</dd>`).join('')}</dl>`
           + '</div>';
       }).join('');
       return `
         <details class="cot__cargar">
           <summary>Cómo cargarlo en la Calculadora de Huawei Cloud</summary>
+          <p class="cot__region">En todos: Region <b>${escapeHtml(cal.region)}</b> · AZ <b>General AZ</b></p>
           <div class="cot__items">${filas}</div>
           <div class="cot__items-total"><span>Total · ${escapeHtml(cal.region)}, ${escapeHtml(cal.periodo)}</span>`
             + `<span class="cot__spacer"></span><span>${_cotUsdC(cal.total)}</span></div>
@@ -8946,7 +8959,7 @@
         '',
         `Calculadora de Huawei Cloud (${cal.url}), ${cal.region}, ${cal.periodo}:`,
         ...cal.items.flatMap(it => [
-          `- ${it.servicio_n} · ${it.descripcion} · ${it.modo} · ${it.cantidad}: ${_cotUsdC(it.usd)}`,
+          `- ${it.servicio_n} (${(it.lineas && it.lineas[0] && it.lineas[0].que) || it.descripcion}): ${_cotUsdC(it.usd)}`,
           ...it.campos.map(([k, val]) => `    ${k}: ${val}`),
           ...(it.nota ? [`    ${it.nota}`] : []),
         ]),
