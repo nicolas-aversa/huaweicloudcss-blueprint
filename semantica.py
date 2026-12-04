@@ -32,7 +32,15 @@ import modelos
 # el tope con un dataset ancho (FortiAnalyzer, 88 columnas: 69 s) y el caso se
 # quedaba sin roles; deepseek-v4.1-flash sin thinking lo contesta en 15 s con
 # los mismos roles. La sintaxis del .conf sigue con glm-5.3 y thinking.
-_MODELO = modelos.DEEPSEEK
+_MODELO = modelos.DEEPSEEK   # el default; el que va es `_modelo()`
+
+
+def _modelo() -> str:
+    """El del chat y el análisis: el elegido en ⚙ Configuración (o el default)."""
+    from maas_integrator import get_chat_model
+    return get_chat_model("llm")
+
+
 # Tope del llamado: el paso 1 → 2 no puede quedar colgado por la semántica. Si
 # el modelo no contesta en este tiempo, siguen las heurísticas.
 _TIMEOUT_S = 60
@@ -141,7 +149,7 @@ def _llamar_al_llm(prompt: str) -> str:
     client = _build_client().with_options(timeout=_TIMEOUT_S, max_retries=0)
     respuesta = _chat(
         client,
-        model=_MODELO,
+        model=_modelo(),
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=0,

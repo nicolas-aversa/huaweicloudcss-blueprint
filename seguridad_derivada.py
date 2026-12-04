@@ -29,7 +29,15 @@ from typing import Any, Callable
 import modelos
 import seguridad
 
-_MODELO = modelos.DEEPSEEK
+_MODELO = modelos.DEEPSEEK   # el default; el que va es `_modelo()`
+
+
+def _modelo() -> str:
+    """El del chat y el análisis: el elegido en ⚙ Configuración (o el default)."""
+    from maas_integrator import get_chat_model
+    return get_chat_model("llm")
+
+
 _TIMEOUT_S = 60
 _MAX_REGLAS = 8
 # Más que esto de la muestra es una regla de "todo un tipo de evento".
@@ -88,7 +96,7 @@ def _llamar_al_llm(prompt: str) -> str:
     from maas_integrator import _build_client, _chat
 
     client = _build_client().with_options(timeout=_TIMEOUT_S, max_retries=0)
-    r = _chat(client, model=_MODELO, messages=[{"role": "user", "content": prompt}],
+    r = _chat(client, model=_modelo(), messages=[{"role": "user", "content": prompt}],
               response_format={"type": "json_object"}, temperature=0,
               extra_body={"chat_template_kwargs": {"thinking": False}})
     return r.choices[0].message.content or ""

@@ -554,9 +554,130 @@ def probar_nvidia_api_key() -> dict:
     return {"ok": False, "detail": f"NVIDIA respondió {r.status_code}: {r.text[:200]}"}
 
 
+# ── Los modelos, elegidos en ⚙ Configuración ────────────────────────────────
+# MaaS retira modelos (deepseek-v4-flash, después deepseek-v4.1-flash: 404 "the
+# model ... does not exist") y la plataforma los tenía fijos en el código: el
+# chat de todos los entornos dejaba de andar hasta un deploy nuevo. Se eligen
+# entre los que lista la API de MaaS para la key, por usuario. Lo elegido gana a
+# las variables de entorno, y las variables al default.
+#   chat     → el chat (NL→PPL y el asistente), text to visualization, el
+#              análisis de los campos y las reglas de seguridad del Builder.
+#   pipeline → la generación del filtro de Logstash (paso 2).
+USOS_DE_MODELO = ("chat", "pipeline")
+
+
+def modelo_elegido(uso: str) -> str:
+    """El que eligió el usuario para `uso`, o '' si no eligió."""
+    return str((_read_settings().get("modelos") or {}).get(uso) or "").strip()
+
+
+def set_modelo_elegido(uso: str, modelo: str) -> None:
+    """Guarda (o borra, con '') el modelo de `uso` del usuario."""
+    if uso not in USOS_DE_MODELO:
+        raise ValueError(f"uso desconocido: {uso}")
+    data = _read_settings()
+    elegidos = dict(data.get("modelos") or {})
+    if (modelo or "").strip():
+        elegidos[uso] = modelo.strip()
+    else:
+        elegidos.pop(uso, None)
+    if elegidos:
+        data["modelos"] = elegidos
+    else:
+        data.pop("modelos", None)
+    _write_settings(data)
+
+
+def get_chat_model(rol: str = "llm") -> str:
+    """El del chat y el análisis: el elegido, el de la variable de entorno del
+    rol (MAAS_LLM_MODEL o MAAS_PPL_MODEL) o el de `modelos.py`."""
+    import modelos
+
+    variable = "MAAS_PPL_MODEL" if rol == "ppl" else "MAAS_LLM_MODEL"
+    return modelo_elegido("chat") or (os.getenv(variable, "") or "").strip() or modelos.DEEPSEEK
+
+
 def get_pipeline_model() -> str:
-    """Modelo del análisis/generación de pipeline (MAAS_PIPELINE_MODEL o default)."""
-    return os.getenv("MAAS_PIPELINE_MODEL", DEFAULT_MODEL)
+    """Modelo del análisis/generación de pipeline: el elegido, MAAS_PIPELINE_MODEL o el default."""
+    return modelo_elegido("pipeline") or os.getenv("MAAS_PIPELINE_MODEL", DEFAULT_MODEL)
+
+
+def _fecha_de_baja(valor) -> str:
+    """`shutdown_date` de MaaS como AAAA-MM-DD ('' si no tiene)."""
+    if valor in (None, "", 0):
+        return ""
+    if isinstance(valor, (int, float)):
+        from datetime import datetime, timezone
+        segundos = valor / 1000 if valor > 1e11 else valor
+        return datetime.fromtimestamp(segundos, timezone.utc).strftime("%Y-%m-%d")
+    return str(valor)[:10]
+
+
+def modelos_de_maas() -> list[dict]:
+    """Los modelos que MaaS ofrece a la key (`GET /models`, como OpenAI):
+    `[{id, estado, baja, version}]`, ordenados por id. Lanza si no hay key o
+    MaaS no contesta."""
+    cliente = _build_client().with_options(timeout=20)
+    fuera = []
+    for m in cliente.models.list():
+        d = m.model_dump() if hasattr(m, "model_dump") else dict(m)
+        if not d.get("id"):
+            continue
+        fuera.append({"id": str(d["id"]), "estado": str(d.get("status") or ""),
+                      "baja": _fecha_de_baja(d.get("shutdown_date")), "version": str(d.get("version") or "")})
+    return sorted(fuera, key=lambda x: x["id"])
+
+
+def aviso_de_modelo(modelo: str, disponibles: list[dict]) -> str:
+    """Lo que hay que decir del modelo en uso frente a la lista de MaaS ('' si nada)."""
+    por_id = {m["id"]: m for m in disponibles}
+    if modelo not in por_id:
+        return f"«{modelo}» ya no está en MaaS: elegí otro."
+    m = por_id[modelo]
+    if m["baja"]:
+        return f"«{modelo}» se da de baja el {m['baja']}: elegí otro antes."
+    if m["estado"] and m["estado"] != "active":
+        return f"«{modelo}» figura como {m['estado']} en MaaS."
+    return ""
+
+
+def probar_modelo(uso: str, modelo: str) -> dict:
+    """Llama a `modelo` como lo va a llamar la plataforma para `uso`:
+    `{ok, detail}`. El chat va por los conectores del cluster, que mandan
+    `chat_template_kwargs` (razonando el del asistente si es deepseek, sin
+    razonar el de PPL): un modelo que MaaS lista pero rechaza ese parámetro
+    (glm-5.3) dejaría el chat sin andar. El filtro va como el paso 2."""
+    import capabilities as caps
+
+    try:
+        cliente = _build_client().with_options(timeout=60)
+    except RuntimeError as exc:
+        return {"ok": False, "detail": str(exc)}
+    mensajes = [{"role": "user", "content": "Respondé solo con la palabra: listo"}]
+    if uso == "chat":
+        pedidos = [{"chat_template_kwargs": {"thinking": razona}}
+                   for razona in dict.fromkeys((caps._razona(modelo) == "true", False))]
+    else:
+        pedidos = [None]
+    import time as _time
+    t = _time.time()
+    for extra in pedidos:
+        try:
+            cliente.chat.completions.create(model=modelo, messages=mensajes, max_tokens=50,
+                                            **({"extra_body": extra} if extra else {}))
+        except OpenAIError as exc:
+            texto = str(exc)
+            if getattr(exc, "status_code", None) == 404 or "does not exist" in texto:
+                motivo = "MaaS no tiene ese modelo"
+            elif _sin_acceso_a(exc):
+                motivo = "la API key no tiene habilitado ese modelo (habilitalo en ModelArts Studio)"
+            elif extra:
+                motivo = ("MaaS lo rechaza con los parámetros que mandan los conectores del chat "
+                          f"({texto[:160]})")
+            else:
+                motivo = texto[:200]
+            return {"ok": False, "detail": f"No sirve para {'el chat' if uso == 'chat' else 'el filtro'}: {motivo}."}
+    return {"ok": True, "detail": f"Funciona: «{modelo}» contestó en {_time.time() - t:.1f} s."}
 
 
 # Un modelo puede estar LISTADO en el MaaS y no estar habilitado para la key: el

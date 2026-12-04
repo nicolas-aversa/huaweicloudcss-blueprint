@@ -1195,7 +1195,7 @@
     .settings-fields--cred .settings-field__row .form-input { flex-basis: 80px; }
     @media (max-width: 760px) { .settings-fields--cred > * { grid-column: 1 / -1; } }
     .settings-field .form-label { font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
-    .settings-field .form-input { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-base); }
+    .settings-field .form-input, .settings-field .form-select { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-base); }
     /* Campo con su propia acción al lado ("Probar", "Preparar bucket"): comparten
        el ancho de la celda y `stretch` le da al botón la altura del input, así la
        fila se lee como un solo control.
@@ -3448,7 +3448,7 @@
                 <span class="settings-card__tile"><svg class="icon"><use href="#ic-key"/></svg></span>
                 <div>
                   <div class="settings-card__title">Credenciales</div>
-                  <div class="settings-card__hint">Las claves se guardan cifradas. <strong>Probar</strong> llama a MaaS o a NVIDIA con la key y te dice si sirve. <strong>Preparar</strong> sube los datasets de demo al bucket de tu cuenta.</div>
+                  <div class="settings-card__hint">Las claves se guardan cifradas. <strong>Probar</strong> llama a MaaS o a NVIDIA con la key y te dice si sirve. <strong>Preparar</strong> sube los datasets de demo al bucket de tu cuenta. Los modelos salen de la lista de MaaS: al elegir uno se prueba y, si anda, queda.</div>
                 </div>
               </div>
               <!-- Arriba lo de la cuenta (AK, SK y el bucket); abajo las dos API keys. -->
@@ -3484,11 +3484,27 @@
                             title="Pide un vector a NVIDIA con esta API key y te dice si funciona">Probar</button>
                   </div>
                 </div>
+                <!-- Los modelos de MaaS, de la lista que da MaaS para la key de arriba.
+                     Estaban fijos en el código y MaaS los retira: con deepseek-v4.1-flash
+                     (404) el chat de todos los entornos dejó de andar de un día para el
+                     otro. Al elegir uno se prueba como lo llama la plataforma y, si anda,
+                     queda. -->
+                <div class="form-group settings-field">
+                  <label class="form-label" for="settings-modelo-chat">Modelo del chat y del análisis</label>
+                  <select class="form-select" id="settings-modelo-chat"
+                          title="El chat de los casos, los gráficos de sus respuestas, el análisis de los campos y las reglas de seguridad del Builder"></select>
+                </div>
+                <div class="form-group settings-field">
+                  <label class="form-label" for="settings-modelo-pipeline">Modelo del filtro de Logstash</label>
+                  <select class="form-select" id="settings-modelo-pipeline"
+                          title="Genera el filtro de Logstash a partir de la muestra (paso 2 de Dataset nuevo)"></select>
+                </div>
               </div>
               <!-- El resultado de las dos acciones de campo va acá y no adentro de
                    su celda: las filas de un grid comparten altura, así que un
                    estado de dos líneas estiraba también al campo de al lado. -->
               <div id="settings-maas-test-status" style="font-size:var(--fs-sm);"></div>
+              <div id="settings-modelos-aviso" class="settings-aviso hidden" role="status"></div>
               <div id="settings-bucket-aviso" class="settings-aviso hidden" role="status"></div>
               <div id="settings-preload-progress" class="hidden" style="margin-top:8px; font-size:var(--fs-sm); color:var(--text-secondary); max-height:96px; overflow-y:auto;"></div>
               <!-- Al pie queda sola la acción de la card. Guardar no es de la AK/SK:
@@ -11292,6 +11308,7 @@
             return;
           }
           await refreshMaasKeyStatus({ forzar: true });
+          refreshModelosDeMaas();   // otra key, otra lista
         }
         const r = await fetch('/api/v1/settings/maas/test', {
           method: 'POST', credentials: 'same-origin',
@@ -11303,6 +11320,85 @@
       } finally {
         btn.disabled = false;
       }
+    });
+
+    // ── Modelos de MaaS: se eligen de la lista que da MaaS para la key ──────
+    // Estaban fijos en el código y MaaS los retira: con deepseek-v4.1-flash el
+    // chat de todos los entornos dejó de andar de un día para el otro. Elegir el
+    // por defecto no lo fija: queda siguiendo al de la plataforma, que es el que
+    // se actualiza cuando MaaS retira otro.
+    const _SELECTS_DE_MODELO = { chat: 'settings-modelo-chat', pipeline: 'settings-modelo-pipeline' };
+    function _llenarSelectDeModelo(sel, disponibles, uso) {
+      sel.textContent = '';
+      const agregar = (valor, texto) => {
+        const o = document.createElement('option');
+        o.value = valor;
+        o.textContent = texto;
+        sel.appendChild(o);
+      };
+      const ids = disponibles.map(m => m.id);
+      if (uso.actual && !ids.includes(uso.actual)) agregar(uso.actual, `${uso.actual} (ya no está en MaaS)`);
+      disponibles.forEach(m => agregar(m.id, m.id + (m.baja ? ` · baja el ${m.baja}` : '')
+                                        + (m.id === uso.por_defecto ? ' · por defecto' : '')));
+      sel.value = uso.actual;
+      sel.dataset.actual = uso.actual || '';
+      sel.dataset.porDefecto = uso.por_defecto || '';
+    }
+    function _avisoDeModelos(texto) {
+      const el = document.getElementById('settings-modelos-aviso');
+      if (!el) return;
+      el.textContent = texto || '';
+      el.classList.toggle('hidden', !texto);
+    }
+    async function refreshModelosDeMaas() {
+      try {
+        const r = await fetch('/api/v1/settings/maas/modelos', { credentials: 'same-origin' });
+        const d = await r.json();
+        if (!r.ok) throw new Error(detailMsg(d));
+        Object.entries(_SELECTS_DE_MODELO).forEach(([uso, id]) => {
+          const sel = document.getElementById(id);
+          if (sel && d.usos && d.usos[uso]) _llenarSelectDeModelo(sel, d.disponibles || [], d.usos[uso]);
+        });
+        const avisos = Object.values(d.usos || {}).map(u => u.aviso).filter(Boolean);
+        _avisoDeModelos([d.error, ...avisos].filter(Boolean).join(' '));
+      } catch (err) {
+        _avisoDeModelos('No se pudo leer la lista de modelos de MaaS: ' + err.message);
+      }
+    }
+    Object.entries(_SELECTS_DE_MODELO).forEach(([uso, id]) => {
+      document.getElementById(id)?.addEventListener('change', async (e) => {
+        const sel = e.currentTarget;
+        const out = document.getElementById('settings-maas-test-status');
+        const pintar = (texto, ok) => {
+          if (!out) return;
+          out.textContent = texto;
+          out.style.color = ok === null ? 'var(--text-muted)'
+                          : ok ? 'var(--accent-green)' : 'var(--accent-hover)';
+        };
+        const elegido = sel.value;
+        sel.disabled = true;
+        pintar(`Probando ${elegido}…`, null);
+        try {
+          const r = await fetch('/api/v1/settings/maas/modelos', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+            body: JSON.stringify({ uso, modelo: elegido === sel.dataset.porDefecto ? '' : elegido }),
+          });
+          const d = await r.json();
+          if (!r.ok) {
+            sel.value = sel.dataset.actual || '';
+            pintar('✗ ' + detailMsg(d), false);
+            return;
+          }
+          pintar(`✓ ${d.detail} Ahora se usa ${elegido}.`
+                 + (uso === 'chat' ? ' En un entorno ya desplegado, el chat lo toma con «Volver a activar los plugins».' : ''), true);
+          await refreshModelosDeMaas();
+        } catch (err) {
+          sel.value = sel.dataset.actual || '';
+          pintar('✗ No se pudo cambiar el modelo: ' + err.message, false);
+        } finally {
+          sel.disabled = false;
+        }
+      });
     });
 
     // Compat con los llamadores que solo quieren el texto (validación del form).
@@ -11320,6 +11416,7 @@
       // campo se vacía al hacer foco para poder reemplazarla sin concatenar.
       wireSecretField(skIn, !!(state.obsCreds || {}).skConfigured);
       refreshMaasKeyStatus();   // rellena el campo con puntitos si ya está guardada
+      refreshModelosDeMaas();   // la lista sale de MaaS con esa key
       refreshNvidiaKeyStatus();
       refreshHuaweiSettings();
       renderConfigChecklist();
@@ -11706,6 +11803,7 @@
             setFieldError(_maasField(), maasError);
           } else {
             clearFieldError(_maasField());
+            refreshModelosDeMaas();   // otra key, otra lista
           }
         } catch (err) {
           // Antes esto se tragaba en silencio y el usuario veía "✓ guardado".

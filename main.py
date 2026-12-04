@@ -2138,7 +2138,7 @@ def get_maas_settings() -> dict:
         # corrupta se veía igual que una sana: el campo mostraba puntitos en los
         # dos casos y el único síntoma era un 401 al analizar un log.
         "problem": _mi.maas_key_problem(),
-        # Modelo que usa cada consumo (solo lectura — se configuran por env var).
+        # Modelo que usa cada consumo (se eligen en /settings/maas/modelos).
         "models": {
             # Paso 2 del wizard: análisis del log + generación del filter. El
             # EFECTIVO: si la key no tiene habilitado el configurado (403 del
@@ -2171,6 +2171,58 @@ def set_maas_settings(request: dict) -> dict:
     key = get_maas_api_key()
     audit.record("settings_maas", "MaaS API key actualizada" if key else "MaaS API key borrada")
     return {"configured": bool(key), "source": maas_key_source()}
+
+
+def _usos_de_modelo(disponibles: list[dict]) -> dict:
+    """Por uso: el que va, el elegido ('' = no eligió), el default y el aviso."""
+    import maas_integrator as _mi
+    import modelos
+
+    actuales = {"chat": _mi.get_chat_model("llm"), "pipeline": _mi.get_pipeline_model()}
+    defaults = {"chat": modelos.DEEPSEEK, "pipeline": _mi.DEFAULT_MODEL}
+    return {uso: {"actual": actuales[uso], "elegido": _mi.modelo_elegido(uso), "por_defecto": defaults[uso],
+                  "aviso": _mi.aviso_de_modelo(actuales[uso], disponibles) if disponibles else ""}
+            for uso in _mi.USOS_DE_MODELO}
+
+
+@app.get("/api/v1/settings/maas/modelos", tags=["settings"],
+         summary="Los modelos que ofrece MaaS a la key y el que usa cada parte de la plataforma")
+def get_modelos_de_maas() -> dict:
+    """`{disponibles: [{id, estado, baja, version}], usos: {chat, pipeline}, error}`.
+    La lista sale de la API de MaaS (`GET /models`): así se elige uno que existe
+    y se ve antes la fecha de baja del que está en uso."""
+    import maas_integrator as _mi
+
+    try:
+        disponibles, error = _mi.modelos_de_maas(), ""
+    except Exception as exc:  # noqa: BLE001 — sin lista igual se muestra lo que está en uso
+        disponibles, error = [], f"No se pudo pedir la lista a MaaS: {str(exc)[:200]}"
+    return {"disponibles": disponibles, "usos": _usos_de_modelo(disponibles), "error": error}
+
+
+@app.post("/api/v1/settings/maas/modelos", tags=["settings"],
+          summary="Prueba un modelo de MaaS y, si anda, lo deja para el chat o para el filtro")
+def set_modelo_de_maas(request: dict) -> dict:
+    """Body: ``{uso: "chat" | "pipeline", modelo}``. Vacío → vuelve al default
+    (o a la variable de entorno). Antes de guardar lo prueba como lo va a llamar
+    la plataforma; si no anda, no se guarda. Los entornos ya desplegados lo toman
+    con "Volver a activar los plugins" (sus conectores tienen grabado el anterior)."""
+    import maas_integrator as _mi
+
+    uso = str(request.get("uso", "") or "")
+    modelo = str(request.get("modelo", "") or "").strip()
+    if uso not in _mi.USOS_DE_MODELO:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail={"stage": "settings_modelo", "message": f"Uso desconocido: «{uso}»."})
+    prueba = {"ok": True, "detail": "Vuelve al modelo por defecto."}
+    if modelo:
+        prueba = _mi.probar_modelo(uso, modelo)
+        if not prueba["ok"]:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail={"stage": "settings_modelo", "message": prueba["detail"]})
+    _mi.set_modelo_elegido(uso, modelo)
+    audit.record("settings_maas_modelo", f"{uso}: {modelo or 'por defecto'}")
+    return {"ok": True, "detail": prueba["detail"], "usos": _usos_de_modelo([])}
 
 
 @app.post(

@@ -59,13 +59,17 @@ def maas_connector_endpoint() -> str:
 
 
 def maas_llm_model() -> str:
-    """Razonador del agente conversacional de OpenSearch."""
-    return os.getenv("MAAS_LLM_MODEL", DEFAULT_MAAS_LLM_MODEL).strip() or DEFAULT_MAAS_LLM_MODEL
+    """Razonador del agente conversacional de OpenSearch: el elegido en
+    ⚙ Configuración, MAAS_LLM_MODEL o el de `modelos.py`."""
+    import maas_integrator
+    return maas_integrator.get_chat_model("llm")
 
 
 def maas_ppl_model() -> str:
-    """Traductor NL→PPL del agente conversacional de OpenSearch."""
-    return os.getenv("MAAS_PPL_MODEL", DEFAULT_MAAS_PPL_MODEL).strip() or DEFAULT_MAAS_PPL_MODEL
+    """Traductor NL→PPL del agente conversacional de OpenSearch: el elegido en
+    ⚙ Configuración, MAAS_PPL_MODEL o el de `modelos.py`."""
+    import maas_integrator
+    return maas_integrator.get_chat_model("ppl")
 
 
 def trusted_endpoint_regex(endpoint: str | None = None) -> str:
