@@ -2954,7 +2954,8 @@
     .cot a.btn { text-decoration: none; }
     .cot__item { padding: 10px 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-sm); }
     .cot__item:first-child { padding-top: 0; }
-    .cot__item-cab { display: flex; align-items: baseline; gap: 8px; }
+    .cot__item-cab { display: flex; align-items: center; gap: 8px; }
+    .cot__item-logo { width: 22px; height: 22px; flex: none; }
     .cot__item-desc { color: var(--text-muted); }
     .cot__item-usd { font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cot__item-modo { margin: 2px 0 6px; font-size: var(--fs-xs); color: var(--text-muted); }
@@ -8880,6 +8881,9 @@
 
     // Lo que hay que cargar en la calculadora de Huawei Cloud: un ítem por fila,
     // con sus campos tal como ella los muestra y el precio que tendría que dar.
+    // El logo de cada servicio, el mismo que muestra la calculadora.
+    const _COT_LOGOS = { 'Cloud Search Service': 'css', 'Object Storage Service': 'obs',
+                         'Virtual Private Network': 'vpn', 'Elastic IP': 'eip' };
     // Qué cargar en la calculadora de Huawei, ítem por ítem, con los campos en
     // inglés como los muestra ella. Va plegado: se abre al momento de cargarla.
     function _cotCalculadoraHTML(cal) {
@@ -8890,7 +8894,10 @@
         // Los campos vienen en el orden del formulario de la calculadora, uno por
         // renglón (el modo de pago y la duración también son campos).
         const que = (it.lineas && it.lineas[0] && it.lineas[0].que) || it.descripcion;
-        return `<div class="cot__item"><div class="cot__item-cab"><strong>${escapeHtml(it.servicio_n)}${marca}</strong>`
+        const logo = _COT_LOGOS[it.servicio];
+        return `<div class="cot__item"><div class="cot__item-cab">`
+          + (logo ? `<img class="cot__item-logo" src="/static/servicios/${logo}.svg" alt="" width="22" height="22">` : '')
+          + `<strong>${escapeHtml(it.servicio_n)}${marca}</strong>`
           + `<span class="cot__item-desc">${escapeHtml(que)}</span><span class="cot__spacer"></span>`
           + `<span class="cot__item-usd">${_cotUsdC(it.usd)}</span></div>`
           // El nombre del flavor no se corta en el guion («ess.spec-» / «4u32g»).

@@ -105,6 +105,13 @@ MAX_NODOS = 200
 MAX_FUENTES = 20
 MINIMO_POR_AZ = {1: 1, 2: 4, 3: 3}   # nodos de cada tipo de datos (guía de Huawei)
 GB_POR_NODO_GUIA = 1000        # la guía de Huawei: 100 a 1.000 GB de datos por nodo hot
+# Esos 1.000 GB son de un nodo de 32 GB de memoria: el límite escala con ella
+# (4u32g 1.000 GB, 8u64g 2.000, 16u128g 4.000). Antes era solo un aviso y el
+# cotizador quedaba en 4u32g hasta cientos de GB por día, con 2 TB por nodo.
+GB_DATOS_POR_GB_RAM = GB_POR_NODO_GUIA / 32
+# El precio por GB de memoria es casi el mismo en todos los flavors (US$ ~5,19):
+# entre opciones que cuestan lo mismo (±3 %), menos nodos y más grandes.
+TOLERANCIA_PRECIO = 0.03
 RED_SOBRE_LOG = 0.45           # bytes en la red por byte de log, con gzip y HTTPS (150 de 333, medido)
 IPSEC = 1.05
 RESPUESTA_CORTA_B, RESPUESTA_COMPLETA_B = 29, 243   # vuelta por mensaje (medido)
@@ -430,7 +437,8 @@ def minimo_hot(e: dict) -> int:
 
 def _falta(opcion: dict) -> float:
     """Cuánto le falta a una opción para cumplir: 1 o menos, nada."""
-    return max(opcion.get("escritura", 0) / opcion["nodos"], opcion["disco_necesario_gb"] / opcion["disco_gb"])
+    return max(opcion.get("escritura", 0) / opcion["nodos"], opcion["disco_necesario_gb"] / opcion["disco_gb"],
+               opcion.get("datos_por_nodo_gb", 0) / opcion["datos_max_gb"] if opcion.get("datos_max_gb") else 0)
 
 
 def _orden(falta: float, usd: float) -> tuple:
@@ -451,13 +459,16 @@ def _hot(e: dict, disco: float, mb_s_pico: float) -> list[dict]:
         if e["disco_hot_gb"] > disco_max:
             continue
         escritura = math.ceil(mb_s_pico * copias / (vcpu * e["mb_s_por_vcpu"]) - 1e-9)
-        n = e["nodos_hot"] or _por_az(max(minimo_hot(e), escritura,
+        datos_max = ram * GB_DATOS_POR_GB_RAM
+        por_memoria = math.ceil(disco * USO_DISCO / datos_max - 1e-9)
+        n = e["nodos_hot"] or _por_az(max(minimo_hot(e), escritura, por_memoria,
                                           math.ceil(disco / (e["disco_hot_gb"] or disco_max) - 1e-9)), e["azs"])
         por_nodo = e["disco_hot_gb"] or min(disco_max, max(DISCO_MIN_GB, math.ceil(disco / n / 20 - 1e-9) * 20))
         usd_nodos, usd_disco = n * p["flavors"][clave], n * por_nodo * precio_disco
         opciones.append({"flavor": clave, "vcpu": vcpu, "ram": ram, "nodos": n, "disco_gb": por_nodo,
                          "disco_max_gb": disco_max, "disco_total_gb": disco, "disco_necesario_gb": disco / n,
                          "escritura": escritura, "usd_nodos": usd_nodos, "usd_disco": usd_disco,
+                         "datos_max_gb": datos_max, "datos_por_nodo_gb": disco * USO_DISCO / n,
                          "usd": usd_nodos + usd_disco})
     return opciones
 
@@ -505,9 +516,16 @@ def _cluster(e: dict, hot: dict, gb_viejo: "float | None") -> dict:
 
 
 def _elegir(e: dict, disco_hot: float, mb_s_pico: float, gb_viejo: "float | None") -> dict:
-    """El flavor hot que da el cluster más barato que cumple (con su cold, client y masters)."""
+    """El flavor hot que da el cluster más barato que cumple (con su cold, client y
+    masters); entre los que cuestan lo mismo (±3 %), el de menos nodos."""
     clusters = [c for c in (_cluster(e, h, gb_viejo) for h in _hot(e, disco_hot, mb_s_pico)) if c]
-    return min(clusters, key=lambda c: _orden(_falta(c["hot"]), c["usd"])) if clusters else {}
+    if not clusters:
+        return {}
+    mejor = min(clusters, key=lambda c: _orden(_falta(c["hot"]), c["usd"]))
+    if _falta(mejor["hot"]) > 1 + 1e-9:
+        return mejor
+    parejos = [c for c in clusters if _falta(c["hot"]) <= 1 + 1e-9 and c["usd"] <= mejor["usd"] * (1 + TOLERANCIA_PRECIO)]
+    return min(parejos, key=lambda c: (c["hot"]["nodos"], c["usd"]))
 
 
 def _volumen(f: dict, crecimiento: float) -> dict[str, Any]:
@@ -917,8 +935,9 @@ def cotizar(datos: dict) -> dict[str, Any]:
     if hot["disco_necesario_gb"] > hot["disco_gb"] + 0.5:
         avisos.append(f"El disco no entra: hacen falta unos {_miles(hot['disco_necesario_gb'])} GB por nodo hot y hay "
                       f"{_miles(hot['disco_gb'])}.")
-    if datos_por_nodo > GB_POR_NODO_GUIA:
-        avisos.append(f"Cada nodo hot guardaría {_miles(datos_por_nodo)} GB y Huawei sugiere hasta {_miles(GB_POR_NODO_GUIA)}: "
+    if datos_por_nodo > hot.get("datos_max_gb", GB_POR_NODO_GUIA) + 0.5:
+        avisos.append(f"Cada nodo hot guardaría {_miles(datos_por_nodo)} GB y Huawei sugiere hasta "
+                      f"{_miles(hot.get('datos_max_gb', GB_POR_NODO_GUIA))} con {hot['ram']} GB de memoria: "
                       "confirmalo con Huawei.")
     if e["nodos_hot"] and e["nodos_hot"] < minimo_hot(e):
         avisos.append(f"Se recomiendan al menos {minimo_hot(e)} nodos hot.")

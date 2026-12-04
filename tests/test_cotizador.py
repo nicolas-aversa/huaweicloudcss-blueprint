@@ -42,16 +42,19 @@ def test_una_semana_en_hot_da_lo_del_documento(sesiones, total, hot, flavor, cli
 
 def test_un_anio_con_congelados_da_lo_del_documento():
     r = _fix(30, retencion_dias=365, dias_hot=30, resto="congelados", respaldo=True)
-    # Con el cold storage a 720 horas por mes, como lo cuenta la calculadora de
-    # Huawei (el documento usaba 730: 8.974 y 87.330).
-    assert round(r["progresion"][0]["usd"]) == 5583 and round(r["progresion"][-1]["usd"]) == 8949
-    assert round(r["anual"]["primer_anio"]) == 87183
+    # Distinto del documento por dos cambios: el cold storage a 720 horas por mes,
+    # como la calculadora de Huawei, y los datos por nodo hot con tope según la
+    # memoria (con 30 días en hot, 16u64g guardaba ~3.700 GB con 64 GB; pasa a
+    # 16u128g). El documento decía 5.583, 8.974 y 87.330.
+    assert round(r["progresion"][0]["usd"]) == 6211 and round(r["progresion"][-1]["usd"]) == 9577
+    assert round(r["anual"]["primer_anio"]) == 94718
+    assert r["cluster"]["hot"]["flavor"] == "16u128g"
     assert r["cluster"]["hot"]["disco_gb"] == 4980
 
 
 def test_un_anio_con_nodos_cold():
     r = _fix(30, retencion_dias=365, dias_hot=30, resto="cold", respaldo=True)
-    assert round(r["anual"]["primer_anio"], -1) == 165260
+    assert round(r["anual"]["primer_anio"], -1) == 172790, "con el tope de datos por memoria (antes 165.260)"
     cold = r["cluster"]["cold"]
     assert cold["nodos"] >= 4 and cold["nodos"] % 2 == 0, "con dos AZ, al menos 4 y en cantidad par"
     assert r["progresion"][0]["nodos_cold"] >= 4, "los cold se crean con el cluster"
@@ -266,7 +269,8 @@ def test_el_tamano_de_los_nodos_depende_del_caso():
     escritura = cotizador.cotizar({"fuentes": [{"cantidad": 2000, "consulta_dias": 3, "retencion_dias": 7}]})["cluster"]["hot"]
     guardado = cotizador.cotizar({"fuentes": [{"cantidad": 100, "retencion_dias": 180, "consulta_dias": "todo"}]})["cluster"]["hot"]
     assert poco["vcpu"] < escritura["vcpu"] and escritura["nodos"] > poco["nodos"]
-    assert guardado["ram"] > escritura["ram"], "con mucho guardado conviene el flavor que admite más disco"
+    assert guardado["ram"] == 128 and guardado["nodos"] > escritura["nodos"], (
+        "guardar mucho en hot pide memoria: los nodos más grandes, y más")
 
 
 @pytest.mark.parametrize("datos, que", [
@@ -305,7 +309,7 @@ def test_la_calculadora_como_la_muestra_huawei():
                                               "Node Storage Type", "Storage Capacity", "Enable storage and computing separation",
                                               "Standard cold storage capacity", "Required Duration"]
     campos = {k: v for k, v, _ in hot["campos"]}
-    assert campos["Node Specifications"] == "General computing · ess.spec-16u64g (16 vCPUs, 64 GB)"
+    assert campos["Node Specifications"] == "Memory-optimized · ess.spec-16u128g (16 vCPUs, 128 GB)"
     assert (campos["Nodes"], campos["Storage Capacity"], campos["Billing Mode"], campos["Required Duration"]) == (
         "4", "4980 GB", "Yearly/Monthly", "1 month")
     vpn = {k: (v, usd) for k, v, usd in items["VPN"]["campos"]}
@@ -374,6 +378,8 @@ check('sin los consejos', !html.includes('UN CONSEJO'), html);
 check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos hot')
   && html.includes('4 × 16 vCPU · 64 GB · 1.300 GB de disco'), html);
 check('la calculadora, plegada', html.includes('<details class="cot__cargar">'), html);
+check('los logos de los servicios', html.includes('src="/static/servicios/css.svg"')
+  && html.includes('src="/static/servicios/obs.svg"'), html);
 check('la calculadora', html.includes('Calculadora de Huawei Cloud')
   && html.includes('<dt>Node Specifications</dt><dd>General computing · <span class="cot__nw">ess.spec-16u64g</span>'
     + ' (16 vCPUs, 64 GB)</dd>')
@@ -452,3 +458,26 @@ def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
     assert sin["calculadora"]["notas"] == [], "sin histórico congelado, sin la aclaración"
     assert r["calculadora"]["total"] == pytest.approx(r["total_mes"])
     assert 1000 * cotizador.PRECIOS["congelado_gb_hora"] * cotizador.HORAS_MES_CALCULADORA == pytest.approx(23.10, abs=0.01)
+
+
+@pytest.mark.parametrize("gb, flavor", [(50, "4u32g"), (100, "4u32g"), (200, "8u64g"), (300, "8u64g"), (500, "16u128g")])
+def test_el_flavor_crece_con_el_volumen(gb, flavor):
+    """Antes quedaba en 4u32g hasta cientos de GB por día, con 2 TB por nodo:
+    la guía de Huawei (hasta 1.000 GB de datos por nodo hot de 32 GB) era solo
+    un aviso. Ahora es un tope que escala con la memoria, y entre opciones que
+    cuestan lo mismo (±3 %) van menos nodos y más grandes."""
+    r = cotizador.cotizar({"fuentes": [{"cantidad": gb, "retencion_dias": 30, "consulta_dias": 7}]})
+    hot = r["cluster"]["hot"]
+    assert hot["flavor"] == flavor
+    assert r["cluster"]["datos_por_nodo_gb"] <= hot["ram"] * cotizador.GB_DATOS_POR_GB_RAM + 0.5
+    assert not any("Huawei sugiere hasta" in a for a in r["avisos"])
+
+
+def test_cada_servicio_de_la_calculadora_tiene_su_logo():
+    """«Cómo cargarlo» muestra el logo de cada servicio, el mismo de la calculadora."""
+    import re as _re
+    html = _INDEX.read_text(encoding="utf-8")
+    logos = dict(_re.findall(r"'([A-Za-z ]+)': '(\w+)'", html[html.index("const _COT_LOGOS"):][:300]))
+    assert set(logos) == {"Cloud Search Service", "Object Storage Service", "Virtual Private Network", "Elastic IP"}
+    for archivo in logos.values():
+        assert (_INDEX.parent / "servicios" / f"{archivo}.svg").is_file(), archivo
