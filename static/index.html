@@ -2894,9 +2894,7 @@
     .cot__campo[hidden] { display: none; }
     .cot__campo > span { display: block; font-size: var(--fs-xs); color: var(--text-muted); margin-bottom: 4px; }
     .cot__campo .form-input, .cot__campo .form-select { width: 100%; padding: 7px 10px; font-size: var(--fs-sm); }
-    .cot__campo small { display: block; color: var(--text-muted); font-size: var(--fs-xs); margin-top: 3px; }
     .cot__par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; align-items: end; }
-    .cot__par--arriba { align-items: start; }
     .cot__vol { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
 
     /* Las fuentes: con una sola no hay marco ni nombre; con varias, una tarjeta por fuente. */
@@ -2914,18 +2912,6 @@
     .cot__quitar .icon { width: 14px; height: 14px; }
     #cot-mas-fuente:disabled { opacity: .5; cursor: not-allowed; }
 
-    /* Lo avanzado: dos desplegables con el mismo aspecto, y restablecer abajo. */
-    .cot__avanzado { border-bottom: 1px solid var(--border-subtle); }
-    .cot__avanzado > summary {
-      list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
-      padding: 2px 0 12px; font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--text-primary);
-    }
-    .cot__avanzado + .cot__avanzado > summary { padding-top: 12px; }
-    .cot__avanzado > summary::-webkit-details-marker { display: none; }
-    .cot__avanzado > summary::after { content: '+'; margin-left: auto; color: var(--text-muted); font-weight: var(--fw-medium); }
-    .cot__avanzado[open] > summary::after { content: '−'; }
-    .cot__avanzado[open] { padding-bottom: 12px; }
-    .cot__restablecer { margin-top: 12px; }
 
     /* El resultado: una tarjeta con el total, un renglón por ítem y, plegado,
        cómo cargarlo en la calculadora de Huawei. */
@@ -3334,31 +3320,9 @@
                 <label class="cot__campo"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
                 <label class="cot__campo" data-si-viejo><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
                 <label class="cot__campo"><span>Pago</span><select class="form-select" name="pago" data-opciones="pago"></select></label>
+                <!-- Los ajustes técnicos y los precios editables se sacaron (2026-12-04):
+                     el SA completa el formulario y nada más. La API los sigue aceptando. -->
                 <div class="cot__extras">
-                <details class="cot__avanzado">
-                  <summary>Ajustes técnicos</summary>
-                  <div class="cot__par">
-                    <label class="cot__campo"><span>Réplicas</span><select class="form-select" name="replicas"><option value="">Auto</option><option value="0">0</option><option value="1">1</option><option value="2">2</option></select></label>
-                    <label class="cot__campo"><span>Zonas (AZ)</span><select class="form-select" name="azs"><option value="">Auto</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
-                    <label class="cot__campo"><span>Respaldo en OBS</span><select class="form-select" name="respaldo"><option value="">Auto</option><option value="1">Sí</option><option value="0">No</option></select></label>
-                    <label class="cot__campo"><span>Histórico en</span><select class="form-select" name="resto"><option value="">Auto</option><option value="congelados">Congelados</option><option value="cold">Nodos cold</option></select></label>
-                    <label class="cot__campo"><span>Flavor hot</span><select class="form-select" name="flavor_hot" data-flavors><option value="auto">Auto</option></select></label>
-                    <label class="cot__campo"><span>Nodos hot</span><input class="form-input" type="number" name="nodos_hot" min="1" max="200" step="1" placeholder="Auto"></label>
-                    <label class="cot__campo"><span>Disco hot (GB)</span><input class="form-input" type="number" name="disco_hot_gb" min="40" step="20" placeholder="Auto"></label>
-                    <label class="cot__campo"><span>Tipo de disco</span><select class="form-select" name="disco_hot"><option value="ultra">Ultra-high I/O</option><option value="high">High I/O</option></select></label>
-                    <label class="cot__campo" data-si-cold><span>Flavor cold</span><select class="form-select" name="flavor_cold" data-flavors><option value="auto">Auto</option></select></label>
-                    <label class="cot__campo" data-si-cold><span>Nodos cold</span><input class="form-input" type="number" name="nodos_cold" min="1" max="32" step="1" placeholder="Auto"></label>
-                    <label class="cot__campo"><span>Masters</span><select class="form-select" name="masters"><option value="regla">Auto</option><option value="siempre">Siempre</option></select></label>
-                    <label class="cot__campo" data-si-vpn><span>Respuesta corta</span><select class="form-select" name="respuesta_corta"><option value="1">Sí</option><option value="0">No</option></select></label>
-                    <label class="cot__campo"><span>Crecimiento índice</span><input class="form-input" type="number" name="crecimiento" min="0.3" max="5" step="0.01"></label>
-                    <label class="cot__campo"><span>MB/s por vCPU</span><input class="form-input" type="number" name="mb_s_por_vcpu" min="0.1" max="10" step="0.1"></label>
-                  </div>
-                </details>
-                <details class="cot__avanzado">
-                  <summary>Precios</summary>
-                  <div id="cot-precios"></div>
-                  <button type="button" class="btn-ghost" id="cot-precios-lista"><svg class="icon"><use href="#ic-refresh"/></svg> Precios de lista</button>
-                </details>
                 <button type="button" class="btn-ghost cot__restablecer" id="cot-reiniciar"><svg class="icon"><use href="#ic-refresh"/></svg> Restablecer</button>
                 </div>
               </section>
@@ -8783,11 +8747,6 @@
     const _cotCent = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const _cotUsd = (v) => `US$ ${_cotNum.format(Math.round(v))}`;
     const _cotUsdC = (v) => `US$ ${_cotCent.format(v)}`;
-    const _COT_SI_NO = new Set(['respaldo', 'respuesta_corta']);
-    const _COT_TEXTO = new Set(['resto', 'disco_hot', 'masters', 'flavor_hot', 'flavor_cold', 'criticidad', 'viejo', 'origen', 'pago']);
-    const _COT_VACIO_ES_AUTO = new Set(['nodos_hot', 'disco_hot_gb', 'nodos_cold']);
-    // Vacíos salvo que se toquen: los decide el formulario simple.
-    const _COT_SEGUN_ARRIBA = new Set(['replicas', 'azs', 'respaldo', 'resto']);
     const _COT_EN_EVENTOS = new Set(['eventos_s', 'millones_dia']);
 
     async function initCotizador() {
@@ -8804,7 +8763,6 @@
       form.addEventListener('change', programarCotizacion);
       form.addEventListener('submit', (e) => e.preventDefault());
       document.getElementById('cot-mas-fuente')?.addEventListener('click', () => { agregarFuente(); cotizarCluster(); });
-      document.getElementById('cot-precios-lista')?.addEventListener('click', () => { armarPrecios(); cotizarCluster(); });
       document.getElementById('cot-reiniciar')?.addEventListener('click', () => { armarCotizador(form); cotizarCluster(); });
       cotizarCluster();
     }
@@ -8814,26 +8772,15 @@
         `<option value="${escapeHtml(v)}">${escapeHtml(t)}</option>`).join('');
     }
 
-    // Todo el formulario con los valores por defecto y una sola fuente.
+    // Todo el formulario con los valores por defecto y una sola fuente. Lo
+    // técnico (réplicas, flavors, precios…) lo decide el servidor.
     function armarCotizador(form) {
       const v = _cotValores || {};
-      const flavors = (v.flavors || []).filter(f => f.datos);
-      form.querySelectorAll('select[data-flavors]').forEach(sel => {
-        sel.innerHTML = '<option value="auto">Automático</option>' + flavors.map(f =>
-          `<option value="${escapeHtml(f.clave)}">${f.vcpu} vCPU y ${f.ram} GB</option>`).join('');
-      });
       form.querySelectorAll('select[name][data-opciones]').forEach(sel => _cotOpciones(sel, v.opciones?.[sel.dataset.opciones]));
-      Object.entries(v.defaults || {}).forEach(([k, val]) => {
-        const el = form.elements[k];
-        if (!el) return;
-        if (_COT_SEGUN_ARRIBA.has(k) || (_COT_VACIO_ES_AUTO.has(k) && !val)) el.value = '';
-        else el.value = typeof val === 'boolean' ? (val ? '1' : '0') : String(val);
-      });
       Object.entries(v.simple || {}).forEach(([k, val]) => { const el = form.elements[k]; if (el) el.value = String(val); });
       const lista = document.getElementById('cot-fuentes');
       if (lista) lista.innerHTML = '';
       agregarFuente();
-      armarPrecios();
     }
 
     function agregarFuente() {
@@ -8861,22 +8808,6 @@
       if (mas) mas.disabled = cards.length >= (_cotValores?.max_fuentes || 20);
     }
 
-    // Los precios de lista, cada uno editable: así se cotiza otra región.
-    function armarPrecios() {
-      const caja = document.getElementById('cot-precios');
-      if (!caja) return;
-      const v = _cotValores;
-      if (!v) { caja.innerHTML = '<small class="cot__ayuda">No se pudieron leer los precios de lista.</small>'; return; }
-      const campo = (attr, clave, etiqueta, unidad, valor) => `<label class="cot__campo"><span>${escapeHtml(etiqueta)}</span>`
-        + `<input class="form-input" type="number" min="0" step="any" ${attr}="${escapeHtml(clave)}" value="${escapeHtml(String(valor))}">`
-        + `<small>${escapeHtml(unidad)}</small></label>`;
-      caja.innerHTML = `<label class="cot__campo"><span>Región</span><input class="form-input" type="text" maxlength="60" data-p="region" `
-        + `value="${escapeHtml(v.region)}"></label><div class="cot__par cot__par--arriba">`
-        + (v.flavors || []).map(f => campo('data-pf', f.clave, `Nodo de ${f.vcpu} vCPU y ${f.ram} GB`, `US$ por mes, ${f.uso}`, f.usd_mes)).join('')
-        + (v.precios_campos || []).map(c => campo('data-p', c.clave, c.etiqueta, c.unidad, v.precios[c.clave])).join('')
-        + '</div>';
-    }
-
     function programarCotizacion() {
       clearTimeout(_cotTimer);
       _cotTimer = setTimeout(cotizarCluster, 350);
@@ -8898,24 +8829,13 @@
         card.querySelectorAll('[data-si-unidad]').forEach(c => { c.hidden = !enEventos; });
         d.fuentes.push(f);
       });
+      // El servicio: cuatro preguntas con opciones (criticidad, origen, histórico, pago).
       for (const el of form.elements) {
-        if (!el.name || el.value === '') continue;
-        if (_COT_SI_NO.has(el.name)) d[el.name] = el.value === '1';
-        else if (_COT_TEXTO.has(el.name)) d[el.name] = el.value;
-        else d[el.name] = Number(el.value);
+        if (el.name && el.value !== '') d[el.name] = el.value;
       }
-      const precios = { flavors: {} };
-      form.querySelectorAll('[data-p]').forEach(el => {
-        if (el.value !== '') precios[el.dataset.p] = el.dataset.p === 'region' ? el.value.trim() : Number(el.value);
-      });
-      form.querySelectorAll('[data-pf]').forEach(el => { if (el.value !== '') precios.flavors[el.dataset.pf] = Number(el.value); });
-      d.precios = precios;
-      // Lo que no aplica, escondido: cómo se busca lo viejo (si no hay viejo), lo de la VPN, lo de los cold.
+      // Sin histórico (todo al instante), no se pregunta cómo se busca.
       const conViejo = d.fuentes.some(f => f.consulta_dias !== 'todo' && Number(f.consulta_dias ?? 7) < Number(f.retencion_dias ?? 30));
-      const cold = conViejo && (d.resto || (d.viejo === 'rapido' ? 'cold' : 'congelados')) === 'cold';
       form.querySelectorAll('[data-si-viejo]').forEach(c => { c.hidden = !conViejo; });
-      form.querySelectorAll('[data-si-cold]').forEach(c => { c.hidden = !cold; });
-      form.querySelectorAll('[data-si-vpn]').forEach(c => { c.hidden = d.origen !== 'otro_lugar'; });
       return d;
     }
 

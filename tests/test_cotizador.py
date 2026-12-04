@@ -337,10 +337,11 @@ def test_la_vista_y_el_nav():
         assert f'name="{n}"' in vista, f"el formulario simple pregunta {n}"
     for n in cotizador.FUENTE_SIMPLE:
         assert f'data-f="{n}"' in vista, f"cada fuente pregunta {n}"
-    for n in set(cotizador.DEFAULTS) - {"enlace"}:     # el enlace sale de «dónde están los sistemas»
-        assert f'name="{n}"' in vista, f"los ajustes técnicos tienen {n}"
-    for sel in ("flavor_hot", "flavor_cold"):
-        assert re.search(rf'name="{sel}" data-flavors', vista), "los flavors los arma el script"
+    # Sin ajustes técnicos ni precios editables (2026-12-04): el SA completa el
+    # formulario y nada más. La API los sigue aceptando (ver los tests de arriba).
+    for n in set(cotizador.DEFAULTS) - set(cotizador.SIMPLE):
+        assert f'name="{n}"' not in vista, f"el formulario ya no pregunta {n}"
+    assert "Ajustes técnicos" not in vista and 'id="cot-precios"' not in vista
 
 
 def _funciones(html: str) -> str:
