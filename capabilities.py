@@ -29,6 +29,7 @@ import os
 import re
 from typing import Any
 
+import modelos as _modelos
 import verticals as _verticals
 
 
@@ -47,8 +48,10 @@ DEFAULT_MAAS_CONNECTOR_ENDPOINT = "api-ap-southeast-1.modelarts-maas.com"
 # CSS 3.4 con las preguntas de cada caso, genera PPL igual de bien (incluido el
 # join con campos con punto, que glm-5.x y deepseek-v4-pro fallan), es el más
 # rápido (~2,3 s contra 5-7 s de glm) y acepta `chat_template_kwargs` y tools.
-DEFAULT_MAAS_LLM_MODEL = "deepseek-v4.1-flash"
-DEFAULT_MAAS_PPL_MODEL = "deepseek-v4.1-flash"
+# deepseek-v4.1-flash se retiró a fines de 2026-11: va su versión con fecha
+# (`modelos.DEEPSEEK`, el mismo nombre para todo lo que usa la plataforma).
+DEFAULT_MAAS_LLM_MODEL = _modelos.DEEPSEEK
+DEFAULT_MAAS_PPL_MODEL = _modelos.DEEPSEEK
 
 
 def maas_connector_endpoint() -> str:

@@ -26,9 +26,10 @@ import json
 import re
 from typing import Any, Callable
 
+import modelos
 import seguridad
 
-_MODELO = "deepseek-v4.1-flash"
+_MODELO = modelos.DEEPSEEK
 _TIMEOUT_S = 60
 _MAX_REGLAS = 8
 # Más que esto de la muestra es una regla de "todo un tipo de evento".

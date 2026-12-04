@@ -7901,15 +7901,15 @@ def _buscadores_del_agente(terraform_dir: Path, agent_verticals: list[dict]) -> 
     return out
 
 
-def _conector_de_ppl_al_dia(base: str, user: str, password: str, ppl_model: str) -> str:
-    """El conector del modelo de PPL con el mensaje de sistema genérico. Los de
-    antes tenían el prompt de un caso (el que se activó primero) y el PPLTool de
-    los demás generaba sobre ese. ml-commons solo deja cambiar el conector de un
-    modelo replegado: se repliega, se cambia y se vuelve a desplegar (medio
-    minuto sin chat, durante la activación). "" si quedó o ya estaba; si no, el motivo."""
-    import capabilities as caps
-
-    rm = _os_req("GET", f"{base}/_plugins/_ml/models/{ppl_model}", user, password, timeout=20)
+def _conector_al_dia(base: str, user: str, password: str, model_id: str, que: str,
+                     cambios: dict) -> "str | None":
+    """Pone `cambios` en los parámetros del conector del modelo `model_id` (`que`
+    lo nombra en los motivos: "de PPL"). ml-commons solo deja cambiar el conector
+    de un modelo replegado: se repliega, se cambia y se vuelve a desplegar (medio
+    minuto sin ese modelo, durante la activación). None si ya estaba; "" si
+    quedó; si no, el motivo."""
+    rm = _os_req("GET", f"{base}/_plugins/_ml/models/{model_id}", user, password, timeout=20)
+    rc = None
     try:
         cid = (rm.json() or {}).get("connector_id") if _resp_ok(rm) else None
         rc = _os_req("GET", f"{base}/_plugins/_ml/connectors/{cid}", user, password, timeout=20) if cid else None
@@ -7917,24 +7917,23 @@ def _conector_de_ppl_al_dia(base: str, user: str, password: str, ppl_model: str)
     except ValueError:
         params = None
     if params is None:
-        return f"no se pudo leer el conector del modelo de PPL: {_resp_motivo(rc if cid else rm)}"[:300]
-    if params.get("system_prompt") == caps.PPL_SISTEMA:
-        return ""
+        return f"no se pudo leer el conector del modelo {que}: {_resp_motivo(rc if rc is not None else rm)}"[:300]
+    if all(params.get(k) == v for k, v in cambios.items()):
+        return None
     # La credencial va SIEMPRE: un PUT sin ella deja el conector sin la clave
     # de MaaS ("ModelArts.81002: Failed to get the authorization header", visto
-    # en la ECS) y el modelo de PPL deja de andar.
+    # en la ECS) y el modelo deja de andar.
     from maas_integrator import get_maas_api_key
     clave = get_maas_api_key()
     if not clave:
-        return "sin la API key de MaaS no se toca el conector del modelo de PPL"
-    _os_req("POST", f"{base}/_plugins/_ml/models/{ppl_model}/_undeploy", user, password, timeout=60)
+        return f"sin la API key de MaaS no se toca el conector del modelo {que}"
+    _os_req("POST", f"{base}/_plugins/_ml/models/{model_id}/_undeploy", user, password, timeout=60)
     ru = _os_req("PUT", f"{base}/_plugins/_ml/connectors/{cid}", user, password, timeout=30,
-                 json_body={"parameters": {**params, "system_prompt": caps.PPL_SISTEMA},
-                            "credential": {"maas_key": clave}})
-    _os_req("POST", f"{base}/_plugins/_ml/models/{ppl_model}/_deploy", user, password, timeout=60)
+                 json_body={"parameters": {**params, **cambios}, "credential": {"maas_key": clave}})
+    _os_req("POST", f"{base}/_plugins/_ml/models/{model_id}/_deploy", user, password, timeout=60)
     estado = ""
     for _ in range(_ML_TASK_POLL_RETRIES):   # recién pedido puede seguir UNDEPLOYED un momento
-        r = _os_req("GET", f"{base}/_plugins/_ml/models/{ppl_model}", user, password, timeout=15)
+        r = _os_req("GET", f"{base}/_plugins/_ml/models/{model_id}", user, password, timeout=15)
         try:
             estado = (r.json() or {}).get("model_state", "") if _resp_ok(r) else ""
         except ValueError:
@@ -7943,8 +7942,42 @@ def _conector_de_ppl_al_dia(base: str, user: str, password: str, ppl_model: str)
             break
         time.sleep(_ML_TASK_POLL_DELAY)
     if not _resp_ok(ru):
-        return f"no se pudo cambiar el conector del modelo de PPL: {_resp_motivo(ru)}"[:300]
-    return "" if estado == "DEPLOYED" else f"el modelo de PPL quedó {estado or 'sin estado'} después de cambiar su conector"
+        return f"no se pudo cambiar el conector del modelo {que}: {_resp_motivo(ru)}"[:300]
+    return "" if estado == "DEPLOYED" else f"el modelo {que} quedó {estado or 'sin estado'} después de cambiar su conector"
+
+
+def _conector_de_ppl_al_dia(base: str, user: str, password: str, ppl_model: str) -> str:
+    """El conector del modelo de PPL con el mensaje de sistema genérico. Los de
+    antes tenían el prompt de un caso (el que se activó primero) y el PPLTool de
+    los demás generaba sobre ese. "" si quedó o ya estaba; si no, el motivo."""
+    import capabilities as caps
+
+    return _conector_al_dia(base, user, password, ppl_model, "de PPL", {"system_prompt": caps.PPL_SISTEMA}) or ""
+
+
+def _modelos_de_maas_al_dia(base: str, user: str, password: str, registry: dict) -> list[tuple[str, str, str]]:
+    """El modelo de MaaS de cada conector del entorno (el de PPL, el del
+    asistente y el de text to visualization) con el que usa hoy la plataforma
+    (`modelos.DEEPSEEK`, o el de las variables de entorno). Se graba al activar
+    los plugins: cuando MaaS retiró `deepseek-v4.1-flash` (404) el chat de los
+    entornos ya desplegados dejó de andar, y "Volver a activar" no lo tocaba.
+    `[(qué, modelo, motivo)]` de los que se cambiaron (motivo "" = quedó)."""
+    import capabilities as caps
+    import text2viz
+
+    pares: list[tuple[str, str, str]] = []
+    modelos_ = _modelos_del_entorno(registry)
+    if modelos_:
+        pares += [(modelos_[0], "de PPL", caps.maas_ppl_model()), (modelos_[1], "del asistente", caps.maas_llm_model())]
+    t2v = (_search_ids(base, user, password, "/_plugins/_ml/models/_search", text2viz.NOMBRE_DEL_MODELO) or [None])[0]
+    if t2v:
+        pares.append((t2v, "de text to visualization", caps.maas_llm_model()))
+    hechos = []
+    for model_id, que, nombre in pares:
+        motivo = _conector_al_dia(base, user, password, model_id, que, {"model": nombre})
+        if motivo is not None:
+            hechos.append((que, nombre, motivo))
+    return hechos
 
 
 def _firma_del_agente(cuerpo: dict) -> str:
@@ -11183,6 +11216,14 @@ def provision_capabilities(request: ProvisionCapabilitiesRequest) -> ProvisionCa
                                  slugs, pipe_reg, request.force, run)
     except Exception as exc:  # noqa: BLE001 — la búsqueda no frena el resto
         runs.step(run, "Búsqueda híbrida", False, repr(exc)[:300])
+    try:
+        if pide("agente"):
+            for que, nombre, motivo in _modelos_de_maas_al_dia(_os_base(cluster, request.https_enabled), user,
+                                                               password, _read_capabilities(terraform_dir)):
+                runs.step(run, f"Modelo {que} · {nombre}", not motivo,
+                          motivo or "el conector pedía otro modelo de MaaS: quedó con el de la plataforma")
+    except Exception as exc:  # noqa: BLE001 — el chat sigue como estaba
+        runs.step(run, "Modelos de MaaS · al día", False, repr(exc)[:300])
     try:
         if pide("agente"):
             _rearmar_el_agente_si_cambio(cluster, user, password, request.https_enabled, terraform_dir, run)

@@ -27,7 +27,7 @@ import verticals
 # llamados y se reintenta un 429, o la comparación mide el límite y no al modelo.
 _PAUSA_S = 1.2
 _REINTENTOS_429 = 4
-MODELOS = ["deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v4-pro", "glm-5.1", "glm-5.2"]
+MODELOS = ["deepseek-v4.1-flash-1017", "deepseek-v4-pro", "glm-5.1", "glm-5.2"]
 # Lo que la consulta puede nombrar sin que sea un campo del caso.
 _CAMPOS_SIEMPRE = {"@timestamp"}
 _CAMPO_CON_PUNTO = re.compile(r"(?<![\w'\"@.])([A-Za-z_][\w]*(?:\.[\w@]+)+)")

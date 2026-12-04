@@ -75,9 +75,9 @@ def test_la_que_respondio_es_la_ultima_que_corrio():
 # ── Text to visualization ───────────────────────────────────────────────────
 def test_text2viz_tiene_su_modelo_sin_razonar():
     """Con el LLM del agente (que razona) cada gráfico tardaba 6 a 12 s."""
-    c = text2viz.build_connector("CLAVE", "e", "deepseek-v4.1-flash")
+    c = text2viz.build_connector("CLAVE", "e", "deepseek-v4.1-flash-1017")
     assert '"chat_template_kwargs": {"thinking": false}' in c["actions"][0]["request_body"]
-    assert c["credential"] == {"maas_key": "CLAVE"} and c["parameters"]["model"] == "deepseek-v4.1-flash"
+    assert c["credential"] == {"maas_key": "CLAVE"} and c["parameters"]["model"] == "deepseek-v4.1-flash-1017"
 
 
 def test_el_workflow_es_la_plantilla_oficial_sobre_ese_modelo():

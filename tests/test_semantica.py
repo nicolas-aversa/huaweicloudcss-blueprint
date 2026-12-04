@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import conf_lint
 import main
+import modelos
 import perfilador
 import semantica
 from maas_integrator import infer_role
@@ -221,7 +222,7 @@ def test_la_semantica_va_con_un_modelo_rapido_sin_thinking_y_con_tope(monkeypatc
 
     r = semantica.enriquecer(_perfil(TELEMETRIA))
     assert r.fuente == "llm"
-    assert visto["pedido"]["model"] == "deepseek-v4.1-flash"
+    assert visto["pedido"]["model"] == modelos.DEEPSEEK
     assert visto["pedido"]["extra_body"] == {"chat_template_kwargs": {"thinking": False}}
     assert visto["opciones"] == {"timeout": semantica._TIMEOUT_S, "max_retries": 0}
     assert semantica._TIMEOUT_S <= 60

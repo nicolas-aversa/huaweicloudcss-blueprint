@@ -24,13 +24,15 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+import modelos
+
 # El modelo de la semántica NO es el del .conf. Acá no hace falta razonar: son
 # etiquetas, roles y preguntas, todo validado después, y un error no rompe nada.
 # glm-5.3 razona siempre (~95 s con 14 columnas). glm-5.2 sin thinking pasaba
 # el tope con un dataset ancho (FortiAnalyzer, 88 columnas: 69 s) y el caso se
 # quedaba sin roles; deepseek-v4.1-flash sin thinking lo contesta en 15 s con
 # los mismos roles. La sintaxis del .conf sigue con glm-5.3 y thinking.
-_MODELO = "deepseek-v4.1-flash"
+_MODELO = modelos.DEEPSEEK
 # Tope del llamado: el paso 1 → 2 no puede quedar colgado por la semántica. Si
 # el modelo no contesta en este tiempo, siguen las heurísticas.
 _TIMEOUT_S = 60
