@@ -668,6 +668,10 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
         it["region"], it["az"] = p["region"], "General AZ"
     return {"url": CALCULADORA_URL, "region": p["region"], "periodo": "por año" if anual else "por mes",
             "items": items, "lineas": [ln for it in items for ln in it["lineas"]],
+            # El interruptor del cold storage está solo en la calculadora: en la consola
+            # de CSS no se activa al crear el cluster, se usa al congelar los índices.
+            "notas": ["En la consola de CSS no se activa al crear el cluster: se usa al congelar los índices."]
+            if frio_gb else [],
             "total": sum(it["usd"] for it in items)}
 
 

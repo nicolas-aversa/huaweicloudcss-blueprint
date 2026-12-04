@@ -432,5 +432,8 @@ def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
     assert campos["Standard cold storage capacity"] == "1530GB"
     assert not any("Frozen" in k for it in items for k, _, _ in it["campos"])
     assert not any(it.get("nota") for it in items), "la calculadora sí lo tiene: sin la nota de sumarlo aparte"
+    assert r["calculadora"]["notas"] == ["En la consola de CSS no se activa al crear el cluster: se usa al congelar los índices."]
+    sin = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 7, "consulta_dias": 7}]})
+    assert sin["calculadora"]["notas"] == [], "sin histórico congelado, sin la aclaración"
     assert r["calculadora"]["total"] == pytest.approx(r["total_mes"])
     assert 1000 * cotizador.PRECIOS["congelado_gb_hora"] * cotizador.HORAS_MES_CALCULADORA == pytest.approx(23.10, abs=0.01)

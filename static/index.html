@@ -8973,6 +8973,7 @@
           <div class="cot__items-total"><span>Total · ${escapeHtml(cal.region)}, ${escapeHtml(cal.periodo)}</span>`
             + `<span class="cot__spacer"></span><span>${_cotUsdC(cal.total)}</span></div>
           ${notas.map((n, k) => `<p class="cot__nota">${'*'.repeat(k + 1)} ${escapeHtml(n)}</p>`).join('')}
+          ${(cal.notas || []).map(n => `<p class="cot__nota">${escapeHtml(n)}</p>`).join('')}
           <a class="btn btn-secondary btn-sm cot__abrir" href="${escapeHtml(cal.url)}" target="_blank" rel="noopener">Abrir la calculadora</a>
         </details>`;
     }
