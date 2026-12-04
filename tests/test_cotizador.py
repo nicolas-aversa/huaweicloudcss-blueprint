@@ -26,10 +26,14 @@ def _fix(sesiones, **kw):
 
 
 # ── Las cifras del documento ────────────────────────────────────────────────
+# Con el catálogo completo de la consola (2026-12-04) el OMS, que escribe mucho y
+# guarda poco, va a Compute-intensive: los mismos vCPU con menos memoria. El
+# documento decía 1.487 (8u32g), 2.953 (16u64g, el cluster medido) y 6.430
+# (8 × 16u64g y 2 client).
 @pytest.mark.parametrize("sesiones, total, hot, flavor, clientes, shards", [
-    (15, 1487, 4, "8u32g", 0, 4),
-    (30, 2953, 4, "16u64g", 0, 8),
-    (60, 6430, 8, "16u64g", 2, 16),
+    (15, 1438, 4, "8u16g", 0, 4),
+    (30, 2861, 4, "16u32g", 0, 8),
+    (60, 5722, 4, "32u64g", 0, 16),
 ])
 def test_una_semana_en_hot_da_lo_del_documento(sesiones, total, hot, flavor, clientes, shards):
     r = _fix(sesiones, retencion_dias=7, dias_hot=7, respaldo=True)
@@ -136,7 +140,8 @@ def test_pago_anual_y_por_hora():
     a = r["anual"]
     assert round(a["anio_siguiente_pago_anual"]) == round(r["total_mes"] * 10)
     # Por hora, los nodos cuestan un 39 % más; el disco, lo mismo.
-    assert round(a["por_hora_mes"]) == round(r["total_mes"] + 4 * cotizador.FLAVORS["16u64g"][2] * 0.39)
+    hot = r["cluster"]["hot"]
+    assert round(a["por_hora_mes"]) == round(r["total_mes"] + hot["nodos"] * cotizador.FLAVORS[hot["flavor"]][2] * 0.39)
 
 
 # ── Cualquier escenario ─────────────────────────────────────────────────────
@@ -174,7 +179,7 @@ def test_hardware_a_mano_que_no_alcanza():
 
 def test_nodos_a_mano_con_flavor_automatico_elige_el_que_alcanza():
     r = _fix(30, retencion_dias=7, dias_hot=7, nodos_hot=4)
-    assert r["cluster"]["hot"]["flavor"] == "16u64g", "con 4 de 8 vCPU no escribe el pico"
+    assert r["cluster"]["hot"]["vcpu"] == 16, "con 4 de 8 vCPU no escribe el pico"
     assert not any("no entra" in a for a in r["avisos"])
 
 
@@ -200,9 +205,11 @@ def test_cold_a_mano():
 def test_precios_de_otra_region():
     base = _fix(30, retencion_dias=7, dias_hot=7, respaldo=False)
     otra = _fix(30, retencion_dias=7, dias_hot=7, respaldo=False,
-                precios={"region": "Otra región", "disco_ultra_gb": 0.2, "flavors": {"16u64g": 600}})
+                precios={"region": "Otra región", "disco_ultra_gb": 0.2, "flavors": {"16u32g": 490}})
     assert otra["precios"]["editados"] and otra["precios"]["region"] == "Otra región"
-    esperado = base["total_mes"] + 4 * (600 - 507.68) + 4 * 1300 * (0.2 - 0.171)
+    assert base["cluster"]["hot"]["flavor"] == otra["cluster"]["hot"]["flavor"] == "16u32g"
+    # 490 y no más: por encima de 507,67 conviene el 16u64g y cambia la elección.
+    esperado = base["total_mes"] + 4 * (490 - 484.57) + 4 * 1300 * (0.2 - 0.171)
     assert otra["total_mes"] == pytest.approx(esperado)
     assert any("a mano para Otra región" in s["fuente"] for s in otra["supuestos"])
     # Los de lista, mandados tal cual, no cuentan como editados.
@@ -221,7 +228,7 @@ FIX_SIMPLE = {"nombre": "OMS", "cantidad": 30, "unidad": "sesiones_fix", "horari
 def test_el_formulario_simple_da_lo_del_documento():
     """30 sesiones FIX en horario de mercado, una semana, producción crítica: lo mismo que con los datos técnicos."""
     r = cotizador.cotizar({"fuentes": [FIX_SIMPLE], "criticidad": "alta", "origen": "misma_region", "pago": "mensual"})
-    assert round(r["total_mes"]) == 2953 and r["a_pagar"]["usd"] == r["total_mes"]
+    assert round(r["total_mes"]) == 2861 and r["a_pagar"]["usd"] == r["total_mes"]
     f = r["entrada"]["fuentes"][0]
     assert (f["gb_por_dia"], f["bytes_por_evento"], f["dias_por_semana"], f["horas_activas"], f["pico"]) == (240, 333, 5, 7, 3)
     assert r["respuestas"][0]["respuesta"].startswith("30 sesiones FIX (unos 240 GB de log por día)")
@@ -326,9 +333,9 @@ def test_la_calculadora_como_la_muestra_huawei():
 def test_la_api():
     c = TestClient(main.app)
     r = c.post("/api/v1/cotizador", json={**FIX, "gb_por_dia": 240, "retencion_dias": 7, "dias_hot": 7, "respaldo": True})
-    assert r.status_code == 200 and round(r.json()["total_mes"]) == 2953
+    assert r.status_code == 200 and round(r.json()["total_mes"]) == 2861
     dos = c.post("/api/v1/cotizador", json={"fuentes": [{**FIX, "gb_por_dia": 120, "retencion_dias": 7, "dias_hot": 7}] * 2})
-    assert dos.status_code == 200 and round(dos.json()["total_mes"]) == 2953
+    assert dos.status_code == 200 and round(dos.json()["total_mes"]) == 2861
     mal = c.post("/api/v1/cotizador", json={"resto": "otro"})
     assert mal.status_code == 400 and "Pasados los días en hot" in mal.json()["detail"]["message"]
     v = c.get("/api/v1/cotizador/valores").json()
@@ -371,24 +378,24 @@ const fallos = [];
 const check = (n, c, x) => { if (!c) fallos.push(n + (x === undefined ? '' : ' -> ' + x)); };
 const r = {UNA};
 let html = cotizacionHTML(r), texto = textoDeLaCotizacion(r);
-check('el total', html.includes('US$ 2.953') && html.includes('Total mensual'), html.slice(0, 400));
+check('el total', html.includes('US$ 2.861') && html.includes('Total mensual'), html.slice(0, 400));
 check('solo el total, los avisos y la calculadora', !html.includes('Dimensionamiento') && !html.includes('Detalle técnico')
   && !html.includes('Primer año') && !html.includes('Supuestos') && !html.includes('Anual'), html);
 check('sin los consejos', !html.includes('UN CONSEJO'), html);
 check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos hot')
-  && html.includes('4 × 16 vCPU · 64 GB · 1.300 GB de disco'), html);
+  && html.includes('4 × 16 vCPU · 32 GB · 1.300 GB de disco'), html);
 check('la calculadora, plegada', html.includes('<details class="cot__cargar">'), html);
 check('los logos de los servicios', html.includes('src="/static/servicios/css.svg"')
   && html.includes('src="/static/servicios/obs.svg"'), html);
 check('la calculadora', html.includes('Calculadora de Huawei Cloud')
-  && html.includes('<dt>Node Specifications</dt><dd>General computing · <span class="cot__nw">ess.spec-16u64g</span>'
-    + ' (16 vCPUs, 64 GB)</dd>')
+  && html.includes('<dt>Node Specifications</dt><dd>Compute-intensive · <span class="cot__nw">ess.spec-16u32g</span>'
+    + ' (16 vCPUs, 32 GB)</dd>')
   && html.includes('<dt>Storage Capacity</dt><dd>1300 GB</dd>') && html.includes('Total · LA-Santiago')
   && html.includes('Region <b>LA-Santiago</b>'), html);
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
 check('los avisos', html.includes('cot__avisos'));
 check('precios de lista', html.includes('Precios de lista de LA-Santiago'));
-check('el texto', texto.includes('Total: US$ 2.953 por mes.') && texto.includes('Cluster: 4 nodos hot') && texto.includes('Lo que se pidió:')
+check('el texto', texto.includes('Total: US$ 2.861 por mes.') && texto.includes('Cluster: 4 nodos hot') && texto.includes('Lo que se pidió:')
   && texto.includes('- Cloud Search Service 1 (Nodos hot): ') && texto.includes('    Required Duration: 1 month')
   && texto.includes('Pago por uso:'), texto);
 const v = {VARIAS};
@@ -432,7 +439,7 @@ def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
     campos en inglés quedan para cargar la calculadora."""
     r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
     filas = [(ln["que"], ln["detalle"]) for ln in r["calculadora"]["lineas"]]
-    assert filas == [("Nodos hot", "4 × 4 vCPU · 32 GB · 360 GB de disco"), ("Histórico congelado", "1.530 GB"),
+    assert filas == [("Nodos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Histórico congelado", "1.530 GB"),
                      ("Respaldo en OBS", "1.995 GB")]
     assert sum(ln["usd"] for ln in r["calculadora"]["lineas"]) == pytest.approx(r["calculadora"]["total"])
     vpn = cotizador.cotizar({"gb_por_dia": 30, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
@@ -460,7 +467,8 @@ def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
     assert 1000 * cotizador.PRECIOS["congelado_gb_hora"] * cotizador.HORAS_MES_CALCULADORA == pytest.approx(23.10, abs=0.01)
 
 
-@pytest.mark.parametrize("gb, flavor", [(50, "4u32g"), (100, "4u32g"), (200, "8u64g"), (300, "8u64g"), (500, "16u128g")])
+@pytest.mark.parametrize("gb, flavor", [(10, "4u16g"), (50, "4u16g"), (100, "4u32g"), (200, "8u64g"), (300, "8u64g"),
+                                        (500, "16u128g")])
 def test_el_flavor_crece_con_el_volumen(gb, flavor):
     """Antes quedaba en 4u32g hasta cientos de GB por día, con 2 TB por nodo:
     la guía de Huawei (hasta 1.000 GB de datos por nodo hot de 32 GB) era solo
@@ -481,3 +489,19 @@ def test_cada_servicio_de_la_calculadora_tiene_su_logo():
     assert set(logos) == {"Cloud Search Service", "Object Storage Service", "Virtual Private Network", "Elastic IP"}
     for archivo in logos.values():
         assert (_INDEX.parent / "servicios" / f"{archivo}.svg").is_file(), archivo
+
+
+def test_el_catalogo_es_el_de_la_consola():
+    """Los once flavors de la consola de CSS en LA-Santiago, con su precio y su
+    disco recomendado. Antes empezaba en 4u32g y el cotizador nunca bajaba de ahí."""
+    assert len(cotizador.FLAVORS) == 11 and set(cotizador.FLAVORS) == set(cotizador.FAMILIAS)
+    assert cotizador.FLAVORS["4u8g"] == (4, 8, 121.27, 1500) and cotizador.FLAVORS["32u128g"][2] == 1015.87
+    assert set(cotizador.DISCO_MIN_POR_FLAVOR) == set(cotizador.FLAVORS)
+
+
+def test_8_gb_solo_en_la_prueba_de_concepto():
+    """Con réplica (producción) no baja de 16 GB de memoria; sin réplica, sí."""
+    prod = cotizador.cotizar({"fuentes": [{"cantidad": 10, "retencion_dias": 30, "consulta_dias": 7}], "criticidad": "alta"})
+    poc = cotizador.cotizar({"fuentes": [{"cantidad": 10, "retencion_dias": 30, "consulta_dias": 7}], "criticidad": "prueba"})
+    assert prod["cluster"]["hot"]["ram"] >= 16 and prod["cluster"]["hot"]["flavor"] == "4u16g"
+    assert poc["cluster"]["hot"]["flavor"] == "4u8g"

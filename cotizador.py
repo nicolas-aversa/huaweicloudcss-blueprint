@@ -80,15 +80,32 @@ HORAS_MES = 730
 # (medido en la calculadora pública, 2026-12-04). Con 730 la cotización y la
 # calculadora no daban lo mismo.
 HORAS_MES_CALCULADORA = 720
-# (vCPU, RAM GB, US$ por mes, disco máximo por nodo en GB; 0 = no es de datos)
+# (vCPU, RAM GB, US$ por mes, disco máximo por nodo en GB). Todos los de la
+# consola de CSS en LA-Santiago (2026-12-04): «Reference Price» por mes y el
+# disco recomendado por nodo. Antes el catálogo empezaba en 4u32g y el
+# cotizador nunca bajaba de ahí.
 FLAVORS: dict[str, tuple[int, int, float, int]] = {
-    "4u16g": (4, 16, 127.05, 0),
+    # Compute-intensive
+    "4u8g": (4, 8, 121.27, 1500),
+    "8u16g": (8, 16, 242.55, 1600),
+    "16u32g": (16, 32, 484.57, 3200),
+    "32u64g": (32, 64, 969.15, 10240),
+    # General computing
+    "4u16g": (4, 16, 127.05, 1600),
+    "8u32g": (8, 32, 254.62, 3200),
+    "16u64g": (16, 64, 507.67, 6400),
+    "32u128g": (32, 128, 1015.87, 10240),
+    # Memory-optimized
     "4u32g": (4, 32, 165.90, 2560),
-    "8u32g": (8, 32, 254.63, 3200),
-    "8u64g": (8, 64, 332.33, 5120),
-    "16u64g": (16, 64, 507.68, 6400),
+    "8u64g": (8, 64, 332.32, 5120),
     "16u128g": (16, 128, 664.65, 10240),
 }
+# El disco mínimo recomendado por nodo, de la misma tabla.
+DISCO_MIN_POR_FLAVOR = {"4u8g": 40, "8u16g": 80, "16u32g": 100, "32u64g": 320, "4u16g": 40, "8u32g": 80,
+                        "16u64g": 100, "32u128g": 160, "4u32g": 40, "8u64g": 80, "16u128g": 160}
+# Con menos memoria, solo sin réplica (la prueba de concepto): para producción
+# 8 GB (4 para OpenSearch) se quedan cortos.
+RAM_MINIMA_CON_REPLICA = 16
 DE_DATOS = tuple(k for k, v in FLAVORS.items() if v[3])
 HOT = DE_DATOS                                   # el automático prueba todos los de datos
 COLD = ("4u32g", "8u64g", "16u128g", "16u64g")
@@ -458,12 +475,15 @@ def _hot(e: dict, disco: float, mb_s_pico: float) -> list[dict]:
         vcpu, ram, _, disco_max = FLAVORS[clave]
         if e["disco_hot_gb"] > disco_max:
             continue
+        if e["flavor_hot"] == "auto" and ram < RAM_MINIMA_CON_REPLICA and e["replicas"]:
+            continue
         escritura = math.ceil(mb_s_pico * copias / (vcpu * e["mb_s_por_vcpu"]) - 1e-9)
         datos_max = ram * GB_DATOS_POR_GB_RAM
         por_memoria = math.ceil(disco * USO_DISCO / datos_max - 1e-9)
         n = e["nodos_hot"] or _por_az(max(minimo_hot(e), escritura, por_memoria,
                                           math.ceil(disco / (e["disco_hot_gb"] or disco_max) - 1e-9)), e["azs"])
-        por_nodo = e["disco_hot_gb"] or min(disco_max, max(DISCO_MIN_GB, math.ceil(disco / n / 20 - 1e-9) * 20))
+        por_nodo = e["disco_hot_gb"] or min(disco_max, max(DISCO_MIN_POR_FLAVOR.get(clave, DISCO_MIN_GB),
+                                                          math.ceil(disco / n / 20 - 1e-9) * 20))
         usd_nodos, usd_disco = n * p["flavors"][clave], n * por_nodo * precio_disco
         opciones.append({"flavor": clave, "vcpu": vcpu, "ram": ram, "nodos": n, "disco_gb": por_nodo,
                          "disco_max_gb": disco_max, "disco_total_gb": disco, "disco_necesario_gb": disco / n,
@@ -484,7 +504,7 @@ def _cold(e: dict, gb_viejo: float) -> list[dict]:
         n = e["nodos_cold"] or _por_az(max(MINIMO_POR_AZ[e["azs"]], math.ceil(disco / disco_max - 1e-9)), e["azs"])
         if n > MAX_COLD:
             continue
-        por_nodo = min(disco_max, max(DISCO_MIN_GB, math.ceil(disco / n / 20 - 1e-9) * 20))
+        por_nodo = min(disco_max, max(DISCO_MIN_POR_FLAVOR.get(clave, DISCO_MIN_GB), math.ceil(disco / n / 20 - 1e-9) * 20))
         opciones.append({"flavor": clave, "vcpu": vcpu, "ram": ram, "nodos": n, "disco_gb": por_nodo,
                          "disco_necesario_gb": disco / n,
                          "usd": n * p["flavors"][clave] + n * por_nodo * p["disco_high_gb"]})
@@ -586,7 +606,8 @@ def _enlace(e: dict, mb_s_pico: float, eventos_mes: float, log_gb_mes: float) ->
 # Cómo nombra la calculadora de Huawei Cloud cada cosa (export de una cotización
 # real): el modo de pago, la familia de cada flavor y los discos.
 MODOS_CALCULADORA = {"mensual": ("Monthly", "1 month"), "anual": ("Yearly", "1 year"), "por_hora": ("Pay-per-use", "730 hours")}
-FAMILIAS = {"4u8g": "Compute-intensive", "8u16g": "Compute-intensive", "4u16g": "General computing",
+FAMILIAS = {"4u8g": "Compute-intensive", "8u16g": "Compute-intensive", "16u32g": "Compute-intensive",
+            "32u64g": "Compute-intensive", "32u128g": "General computing", "4u16g": "General computing",
             "8u32g": "General computing", "16u64g": "General computing", "4u32g": "Memory-optimized",
             "8u64g": "Memory-optimized", "16u128g": "Memory-optimized"}
 CALCULADORA_URL = "https://www.huaweicloud.com/intl/en-us/pricing/calculator.html"
@@ -1080,6 +1101,7 @@ def valores() -> dict[str, Any]:
         "precios_campos": [{"clave": c, "etiqueta": et, "unidad": u, "minimo": lo, "maximo": hi}
                            for c, et, u, lo, hi in PRECIOS_CAMPOS],
         "flavors": [{"clave": k, "vcpu": v[0], "ram": v[1], "usd_mes": v[2], "disco_max_gb": v[3],
-                     "datos": bool(v[3]), "uso": "masters" if k == FLAVOR_MASTER else "datos y client" if k == FLAVOR_CLIENTE
-                     else "datos"} for k, v in FLAVORS.items()],
+                     "datos": bool(v[3]), "uso": "datos" + (" y masters" if k == FLAVOR_MASTER else
+                                                          " y client" if k == FLAVOR_CLIENTE else "")}
+                    for k, v in FLAVORS.items()],
     }
