@@ -2882,7 +2882,13 @@
     }
     .cot__resultado { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .cot .settings-card { min-width: 0; }
-    .cot .settings-card__head { align-items: center; }
+    /* El formulario: una tarjeta, con los logs y el servicio como subtítulos. */
+    .cot__sec {
+      margin: 0 0 10px; font-size: var(--fs-xs); font-weight: var(--fw-semi); letter-spacing: .04em;
+      text-transform: uppercase; color: var(--text-muted);
+    }
+    .cot__mas-fuente { margin-bottom: 18px; }
+    .cot__extras { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
     .cot__spacer { flex: 1; }
     .cot__campo { display: block; margin-bottom: 10px; min-width: 0; }
     .cot__campo[hidden] { display: none; }
@@ -2921,19 +2927,35 @@
     .cot__avanzado[open] { padding-bottom: 12px; }
     .cot__restablecer { margin-top: 12px; }
 
-    /* El total. */
-    .cot__total {
-      background: var(--grad-panel); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
-      padding: 16px 20px; box-shadow: var(--shadow-sm);
-    }
-    .cot__total-cab { display: flex; align-items: center; gap: 10px; }
+    /* El resultado: una tarjeta con el total, un renglón por ítem y, plegado,
+       cómo cargarlo en la calculadora de Huawei. */
+    .cot__res-cab { display: flex; align-items: flex-start; gap: 10px; }
     .cot__total-et { font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--text-secondary); }
     .cot__total-num {
       font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
-      font-variant-numeric: tabular-nums; color: var(--text-primary); margin: 2px 0 10px;
+      font-variant-numeric: tabular-nums; color: var(--text-primary); margin: 2px 0 0;
     }
     .cot__total-num small { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; color: var(--text-muted); margin-left: 6px; }
-    .cot__pie { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-muted); }
+    .cot__lineas { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--border-subtle); }
+    .cot__lineas li {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; align-items: baseline;
+      padding: 10px 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-sm);
+    }
+    .cot__linea-que { font-weight: var(--fw-semi); color: var(--text-primary); }
+    .cot__linea-det { grid-column: 1 / -1; grid-row: 2; font-size: var(--fs-xs); color: var(--text-muted); }
+    .cot__linea-usd { font-weight: var(--fw-semi); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+    .cot__res .cot__avisos { margin-top: 14px; }
+    .cot__pie { margin-top: 12px; font-size: var(--fs-xs); color: var(--text-muted); }
+    .cot__cargar { margin-top: 14px; border-top: 1px solid var(--border-subtle); }
+    .cot__cargar > summary {
+      list-style: none; cursor: pointer; display: flex; align-items: center; padding: 12px 0 0;
+      font-size: var(--fs-sm); font-weight: var(--fw-semi); color: var(--text-primary);
+    }
+    .cot__cargar > summary::-webkit-details-marker { display: none; }
+    .cot__cargar > summary::after { content: '+'; margin-left: auto; color: var(--text-muted); font-weight: var(--fw-medium); }
+    .cot__cargar[open] > summary::after { content: '−'; }
+    .cot__cargar[open] > summary { margin-bottom: 12px; }
+    .cot__abrir { margin-top: 12px; }
 
     /* Los avisos. */
     .cot__avisos {
@@ -3274,15 +3296,14 @@
         <div class="app-view" id="view-cotizador">
           <p class="view-subtitle">Dimensionamiento y cotización de CSS OpenSearch.</p>
           <div class="cot">
+            <!-- Una sola tarjeta: los logs y el servicio como subtítulos, y lo
+                 avanzado plegado al pie. Eran tres tarjetas con íconos grandes y
+                 se leía pesado. -->
             <form class="cot__form" id="cot-form" autocomplete="off" novalidate>
-              <section class="settings-card">
-                <div class="settings-card__head">
-                  <span class="settings-card__tile"><svg class="icon"><use href="#ic-database"/></svg></span>
-                  <div class="settings-card__title">Logs</div>
-                </div>
+              <section class="settings-card cot__card">
+                <h3 class="cot__sec">Logs</h3>
                 <div class="cot__fuentes" id="cot-fuentes"></div>
-                <button type="button" class="btn-ghost" id="cot-mas-fuente"><svg class="icon"><use href="#ic-plus"/></svg> Otra fuente</button>
-              </section>
+                <button type="button" class="btn-ghost cot__mas-fuente" id="cot-mas-fuente"><svg class="icon"><use href="#ic-plus"/></svg> Otra fuente</button>
               <template id="cot-fuente-tpl">
                 <div class="cot__fuente">
                   <div class="cot__fuente-cab">
@@ -3308,17 +3329,12 @@
                   </div>
                 </div>
               </template>
-              <section class="settings-card">
-                <div class="settings-card__head">
-                  <span class="settings-card__tile"><svg class="icon"><use href="#ic-shield"/></svg></span>
-                  <div class="settings-card__title">Servicio</div>
-                </div>
+                <h3 class="cot__sec">Servicio</h3>
                 <label class="cot__campo"><span>Criticidad</span><select class="form-select" name="criticidad" data-opciones="criticidad"></select></label>
                 <label class="cot__campo"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
                 <label class="cot__campo" data-si-viejo><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
                 <label class="cot__campo"><span>Pago</span><select class="form-select" name="pago" data-opciones="pago"></select></label>
-              </section>
-              <section class="settings-card">
+                <div class="cot__extras">
                 <details class="cot__avanzado">
                   <summary>Ajustes técnicos</summary>
                   <div class="cot__par">
@@ -3344,6 +3360,7 @@
                   <button type="button" class="btn-ghost" id="cot-precios-lista"><svg class="icon"><use href="#ic-refresh"/></svg> Precios de lista</button>
                 </details>
                 <button type="button" class="btn-ghost cot__restablecer" id="cot-reiniciar"><svg class="icon"><use href="#ic-refresh"/></svg> Restablecer</button>
+                </div>
               </section>
             </form>
             <div class="cot__resultado" id="cot-resultado" aria-live="polite"></div>
@@ -8761,6 +8778,7 @@
     // servidor (cotizador.py), con sus tests. El formulario se arma con
     // /api/v1/cotizador/valores: las opciones, los flavors y los precios.
     let _cotIniciado = false, _cotTimer = null, _cotUltimo = null, _cotPedido = 0, _cotValores = null;
+    let _cotCargarAbierto = false;
     const _cotNum = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
     const _cotCent = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const _cotUsd = (v) => `US$ ${_cotNum.format(Math.round(v))}`;
@@ -8916,6 +8934,13 @@
         _cotUltimo = data;
         destino.innerHTML = cotizacionHTML(data);
         destino.querySelector('#cot-copiar')?.addEventListener('click', copiarCotizacion);
+        // Cada cambio del formulario vuelve a pintar el resultado: sin esto,
+        // «Cómo cargarlo» se cerraba mientras se lo estaba copiando.
+        const cargar = destino.querySelector('.cot__cargar');
+        if (cargar) {
+          cargar.open = _cotCargarAbierto;
+          cargar.addEventListener('toggle', () => { _cotCargarAbierto = cargar.open; });
+        }
       } catch (err) {
         if (pedido !== _cotPedido) return;
         destino.innerHTML = `<div class="status status-error">${escapeHtml(err.message)}</div>`;
@@ -8928,59 +8953,60 @@
 
     // Lo que hay que cargar en la calculadora de Huawei Cloud: un ítem por fila,
     // con sus campos tal como ella los muestra y el precio que tendría que dar.
+    // Qué cargar en la calculadora de Huawei, ítem por ítem, con los campos en
+    // inglés como los muestra ella. Va plegado: se abre al momento de cargarla.
     function _cotCalculadoraHTML(cal) {
       const notas = [];
       const filas = cal.items.map(it => {
         if (it.nota) notas.push(it.nota);
         const marca = it.nota ? '*'.repeat(notas.length) : '';
         return `<div class="cot__item"><div class="cot__item-cab"><strong>${escapeHtml(it.servicio_n)}${marca}</strong>`
-          + `<span class="cot__item-desc">${escapeHtml(it.descripcion)}</span><span class="cot__spacer"></span>`
+          + `<span class="cot__item-desc">${escapeHtml(it.modo)} · ${escapeHtml(it.cantidad)}</span><span class="cot__spacer"></span>`
           + `<span class="cot__item-usd">${_cotUsdC(it.usd)}</span></div>`
-          + `<div class="cot__item-modo">${escapeHtml(it.modo)} · ${escapeHtml(it.cantidad)}</div>`
           + it.campos.map(([k, val]) => `<div class="cot__item-cfg"><span>${escapeHtml(k)}</span>${escapeHtml(val)}</div>`).join('')
           + '</div>';
       }).join('');
       return `
-        <section class="settings-card">
-          <div class="settings-card__head">
-            <span class="settings-card__tile">${icon('file')}</span>
-            <div class="settings-card__title">Calculadora de Huawei Cloud</div>
-            <span class="cot__spacer"></span>
-            <a class="btn btn-secondary btn-sm" href="${escapeHtml(cal.url)}" target="_blank" rel="noopener">Abrir</a>
-          </div>
+        <details class="cot__cargar">
+          <summary>Cómo cargarlo en la Calculadora de Huawei Cloud</summary>
           <div class="cot__items">${filas}</div>
           <div class="cot__items-total"><span>Total · ${escapeHtml(cal.region)}, ${escapeHtml(cal.periodo)}</span>`
             + `<span class="cot__spacer"></span><span>${_cotUsdC(cal.total)}</span></div>
-          ${notas.map((n, i) => `<p class="cot__nota">${'*'.repeat(i + 1)} ${escapeHtml(n)}</p>`).join('')}
-        </section>`;
+          ${notas.map((n, k) => `<p class="cot__nota">${'*'.repeat(k + 1)} ${escapeHtml(n)}</p>`).join('')}
+          <a class="btn btn-secondary btn-sm cot__abrir" href="${escapeHtml(cal.url)}" target="_blank" rel="noopener">Abrir la calculadora</a>
+        </details>`;
     }
 
     const _COT_MODOS = { mensual: ['Mensual', '/ mes'], anual: ['Anual', '/ año'], por_hora: ['Pago por uso', '/ mes'] };
 
-    // El resultado es el total y lo que hay que cargar en la calculadora de
-    // Huawei; nada más. La ficha, las cifras del pico, la tabla de costos, el
-    // primer año mes a mes y los supuestos eran datos que el SA no usaba para
-    // cotizar: siguen en la API (y en lo que copia «Copiar»), no en la vista.
-    // Los avisos que quedan son los que cambian la cotización (`r.avisos`); los
-    // consejos de operación (`r.consejos`) no se muestran.
+    // Una sola tarjeta: el total, en qué se va (un renglón por ítem, en
+    // castellano), los avisos que cambian la cotización (`r.avisos`; los
+    // consejos de operación, `r.consejos`, no se muestran) y, plegado, cómo
+    // cargarlo en la calculadora. La ficha, las cifras del pico, la tabla de
+    // costos, el primer año y los supuestos siguen en la API y en «Copiar».
     function cotizacionHTML(r) {
       const ap = r.a_pagar;
       const [titulo, sufijo] = _COT_MODOS[ap.modo] || _COT_MODOS.mensual;
+      const lineas = r.calculadora.items.map(it => `<li><span class="cot__linea-que">${escapeHtml(it.que || it.descripcion)}</span>`
+        + `<span class="cot__linea-det">${escapeHtml(it.detalle || '')}</span><span class="cot__linea-usd">${_cotUsd(it.usd)}</span></li>`).join('');
       const avisos = r.avisos.length ? `<div class="cot__avisos" role="note">${icon('alert-triangle')}`
         + `<ul>${r.avisos.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : '';
       const aMano = (r.cluster.a_mano || []).length ? ' Hardware elegido a mano.' : '';
       return `
-        <div class="cot__total">
-          <div class="cot__total-cab">
-            <span class="cot__total-et">Total ${titulo.toLowerCase()}</span>
+        <section class="settings-card cot__res">
+          <div class="cot__res-cab">
+            <div>
+              <div class="cot__total-et">Total ${titulo.toLowerCase()}</div>
+              <div class="cot__total-num">${_cotUsd(ap.usd)}<small>${sufijo}</small></div>
+            </div>
             <span class="cot__spacer"></span>
             <button type="button" class="btn btn-secondary btn-sm" id="cot-copiar">${icon('copy')} Copiar</button>
           </div>
-          <div class="cot__total-num">${_cotUsd(ap.usd)}<small>${sufijo}</small></div>
+          <ul class="cot__lineas">${lineas}</ul>
+          ${avisos}
           <div class="cot__pie">${escapeHtml(_cotPrecios(r.precios))}, sin impuestos.${aMano}</div>
-        </div>
-        ${avisos}
-        ${_cotCalculadoraHTML(r.calculadora)}`;
+          ${_cotCalculadoraHTML(r.calculadora)}
+        </section>`;
     }
 
     function textoDeLaCotizacion(r) {

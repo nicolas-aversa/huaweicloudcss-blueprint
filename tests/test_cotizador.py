@@ -358,6 +358,9 @@ check('el total', html.includes('US$ 2.953') && html.includes('Total mensual'), 
 check('solo el total, los avisos y la calculadora', !html.includes('Dimensionamiento') && !html.includes('Detalle técnico')
   && !html.includes('Primer año') && !html.includes('Supuestos') && !html.includes('Anual'), html);
 check('sin los consejos', !html.includes('UN CONSEJO'), html);
+check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos hot')
+  && html.includes('4 × 16 vCPU · 64 GB · 1.300 GB de disco'), html);
+check('la calculadora, plegada', html.includes('<details class="cot__cargar">'), html);
 check('la calculadora', html.includes('Calculadora de Huawei Cloud') && html.includes('ess.spec-16u64g | 16vCPUs | 64GB × 4')
   && html.includes('Ultra-high I/O | 1300GB × 4') && html.includes('Total · LA-Santiago'), html);
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
@@ -399,3 +402,14 @@ def test_el_formulario_no_habla_de_horario_ni_de_por_hora():
     assert "<span>Cuándo llegan los logs</span>" in vista and "<span>Horario</span>" not in vista
     assert "El cluster corre las 24 h" in vista
     assert cotizador.PAGO["por_hora"] == "Pago por uso"
+
+
+def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
+    """El resumen muestra un renglón por ítem («Nodos hot · 4 × 4 vCPU…»); los
+    campos en inglés quedan para cargar la calculadora."""
+    r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
+    filas = [(it["que"], it["detalle"]) for it in r["calculadora"]["items"]]
+    assert filas[0] == ("Nodos hot", "4 × 4 vCPU · 32 GB · 360 GB de disco")
+    assert all(q and d for q, d in filas)
+    vpn = cotizador.cotizar({"gb_por_dia": 30, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
+    assert {"VPN", "Tráfico de la VPN"} <= {it["que"] for it in vpn["calculadora"]["items"]}

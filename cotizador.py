@@ -591,7 +591,11 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
             usd_nodos, usd_disco = usd_nodos * p["meses_pago_anual"], usd_disco * p["meses_pago_anual"]
         elif por_hora:
             usd_nodos *= 1 + p["recargo_por_hora"]
+        vcpu, ram = FLAVORS[clave][:2]
         items.append({"servicio": "Cloud Search Service", "descripcion": descripcion, "modo": modo, "cantidad": cantidad,
+                      "que": descripcion.replace("Nodos Hot", "Nodos hot").replace("Nodos Cold", "Nodos cold")
+                                        .replace("Nodos Master", "Masters").replace("Nodos Client", "Nodos client"),
+                      "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco",
                       "campos": [["Type", _tipo_en_calculadora(clave, n), usd_nodos],
                                  ["Node Storage Type", f"{disco} | {disco_gb}GB × {n}", usd_disco]],
                       "usd": usd_nodos + usd_disco})
@@ -608,6 +612,7 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     if lleno["congelado_gb"]:
         usd = lleno["congelados"] * meses
         items.append({"servicio": "Cloud Search Service", "descripcion": "Índices congelados", "modo": "Pay-per-use",
+                      "que": "Histórico congelado", "detalle": f"{_miles(lleno['congelado_gb'])} GB",
                       "cantidad": por_uso, "campos": [["Frozen index storage", f"{round(lleno['congelado_gb'])}GB", usd]],
                       "usd": usd, "nota": f"Si la calculadora no los ofrece, sumalos aparte (US$ "
                                           f"{_dec(p['congelado_gb_hora'], 8)} por GB y hora)."})
@@ -615,24 +620,29 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
         if anual:
             tb = math.ceil(lleno["obs_gb"] / 1024 - 1e-9)
             items.append({"servicio": "Object Storage Service", "descripcion": "Respaldo", "modo": "Yearly", "cantidad": "1 year",
+                          "que": "Respaldo en OBS", "detalle": f"{tb} TB por año",
                           "campos": [["Storage Space", f"{tb}TB", tb * p["obs_tb_anio"]]], "usd": tb * p["obs_tb_anio"]})
         else:
             items.append({"servicio": "Object Storage Service", "descripcion": "Respaldo", "modo": "Pay-per-use",
+                          "que": "Respaldo en OBS", "detalle": f"{_miles(lleno['obs_gb'])} GB",
                           "cantidad": por_uso, "campos": [["Storage Space", f"Standard | {round(lleno['obs_gb'])}GB", lleno["obs"]]],
                           "usd": lleno["obs"]})
     if enlace["tipo"] == "vpn":
         gateway = enlace["gateway_por_hora"] if por_hora else enlace["gateway_mes"] * meses
         items.append({"servicio": "Virtual Private Network", "descripcion": "VPN", "modo": "Pay-per-use" if por_hora else "Monthly",
+                      "que": "VPN", "detalle": "gateway Professional 1",
                       "cantidad": "730 hours" if por_hora else "12 months" if anual else "1 month",
                       "campos": [["Specification", "Professional 1", gateway]], "usd": gateway})
         trafico, eips = enlace["trafico_usd"] * meses, enlace["eips_usd"] * meses
         items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP VPN", "modo": "Pay-per-use", "cantidad": por_uso,
+                      "que": "Tráfico de la VPN", "detalle": f"{_miles(enlace['vuelta_gb_mes'] * meses)} GB y 2 IP públicas",
                       "campos": [["Bandwidth Price", f"Dedicated | Dynamic BGP | Traffic | {round(enlace['vuelta_gb_mes'] * meses)}GB", trafico],
                                  ["EIP Price", "2", eips]],
                       "usd": trafico + eips})
     elif enlace["tipo"] == "publico":
         usd = enlace["usd"] * meses
         items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP acceso público", "modo": "Monthly",
+                      "que": "Acceso público", "detalle": f"{enlace['contratado_mbit']} Mbit/s",
                       "cantidad": "12 months" if anual else "1 month",
                       "campos": [["Bandwidth Price", f"Dedicated | Dynamic BGP | Bandwidth | {enlace['contratado_mbit']}Mbit/s", usd],
                                  ["EIP Price", "1", 0.0]],
