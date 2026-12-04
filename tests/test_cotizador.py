@@ -388,10 +388,13 @@ check('la calculadora, plegada', html.includes('<details class="cot__cargar">'),
 check('los logos de los servicios', html.includes('src="/static/servicios/css.svg"')
   && html.includes('src="/static/servicios/obs.svg"'), html);
 check('la calculadora', html.includes('Calculadora de Huawei Cloud')
-  && html.includes('<dt>Node Specifications</dt><dd>Compute-intensive · <span class="cot__nw">ess.spec-16u32g</span>'
-    + ' (16 vCPUs, 32 GB)</dd>')
+  && html.includes('<dt>Node Specifications</dt><dd>Compute-intensive<br><span class="cot__nw">ess.spec-16u32g</span>'
+    + ' <span class="cot__nw">(16 vCPUs, 32 GB)</span></dd>')
   && html.includes('<dt>Storage Capacity</dt><dd>1300 GB</dd>') && html.includes('Total · LA-Santiago')
   && html.includes('Region <b>LA-Santiago</b>'), html);
+check('las zonas', html.includes('2 zonas (AZ)') && html.includes('<span class="cot__az"><b>AZ1</b> 2 nodos</span>')
+  && html.includes('<span class="cot__az"><b>AZ2</b> 2 nodos</span>') && html.includes('Las 2 zonas (AZ1 y AZ2) no se cargan acá')
+  && texto.includes('Zonas (se eligen al crear el cluster en la consola de CSS): AZ1, 2 nodos; AZ2, 2 nodos.'), html);
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
 check('los avisos', html.includes('cot__avisos'));
 check('precios de lista', html.includes('Precios de lista de LA-Santiago'));
@@ -505,3 +508,18 @@ def test_8_gb_solo_en_la_prueba_de_concepto():
     poc = cotizador.cotizar({"fuentes": [{"cantidad": 10, "retencion_dias": 30, "consulta_dias": 7}], "criticidad": "prueba"})
     assert prod["cluster"]["hot"]["ram"] >= 16 and prod["cluster"]["hot"]["flavor"] == "4u16g"
     assert poc["cluster"]["hot"]["flavor"] == "4u8g"
+
+
+def test_las_zonas_salen_de_la_criticidad():
+    """Las AZ que se ven en el resultado: la calculadora no las distingue (solo
+    «General AZ»), se eligen en la consola. Cada tipo se reparte parejo y lo que
+    sobra va a las primeras, como en la tabla de Huawei (5 nodos en 2 AZ: 3 y 2)."""
+    fuente = {"cantidad": 1, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}
+    zonas = {c: cotizador.cotizar({"fuentes": [fuente], "criticidad": c})["calculadora"]["zonas"]
+             for c in cotizador.CRITICIDAD}
+    assert zonas["alta"] == [{"az": "AZ1", "nodos": 2}, {"az": "AZ2", "nodos": 2}]
+    assert zonas["media"] == [{"az": "AZ1", "nodos": 3}]
+    assert zonas["prueba"] == [{"az": "AZ1", "nodos": 1}]
+    assert cotizador._por_zona(2, [5]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2}]
+    assert cotizador._por_zona(3, [3, 4, 0]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2},
+                                                {"az": "AZ3", "nodos": 2}]

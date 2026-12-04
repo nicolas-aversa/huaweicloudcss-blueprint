@@ -613,6 +613,14 @@ FAMILIAS = {"4u8g": "Compute-intensive", "8u16g": "Compute-intensive", "16u32g":
 CALCULADORA_URL = "https://www.huaweicloud.com/intl/en-us/pricing/calculator.html"
 
 
+def _por_zona(azs: int, por_tipo: list[int]) -> list[dict[str, Any]]:
+    """Cuántos nodos quedan en cada AZ, con los nombres de la consola (AZ1, AZ2,
+    AZ3): cada tipo de nodo se reparte parejo y lo que sobra va a las primeras,
+    como en la tabla de Huawei (5 nodos en 2 AZ son 3 y 2)."""
+    return [{"az": f"AZ{i + 1}", "nodos": sum(n // azs + (1 if i < n % azs else 0) for n in por_tipo)}
+            for i in range(azs)]
+
+
 def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: str) -> dict[str, Any]:
     """Qué cargar en la calculadora de Huawei Cloud, ítem por ítem, con los campos
     que ella muestra y el precio que tendría que dar cada uno en el modo de pago
@@ -729,6 +737,10 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
         it["region"], it["az"] = p["region"], "General AZ"
     return {"url": CALCULADORA_URL, "region": p["region"], "periodo": "por año" if anual else "por mes",
             "items": items, "lineas": [ln for it in items for ln in it["lineas"]],
+            # La calculadora no distingue zonas (su único AZ es «General AZ»): las
+            # zonas se eligen al crear el cluster en la consola.
+            "zonas": _por_zona(e["azs"], [cluster["masters"], hot["nodos"], cluster["clientes"],
+                                          cold["nodos"] if cold else 0]),
             # El interruptor del cold storage está solo en la calculadora: en la consola
             # de CSS no se activa al crear el cluster, se usa al congelar los índices.
             "notas": ["En la consola de CSS no se activa al crear el cluster: se usa al congelar los índices."]
