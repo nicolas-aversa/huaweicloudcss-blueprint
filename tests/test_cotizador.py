@@ -42,8 +42,10 @@ def test_una_semana_en_hot_da_lo_del_documento(sesiones, total, hot, flavor, cli
 
 def test_un_anio_con_congelados_da_lo_del_documento():
     r = _fix(30, retencion_dias=365, dias_hot=30, resto="congelados", respaldo=True)
-    assert round(r["progresion"][0]["usd"]) == 5583 and round(r["progresion"][-1]["usd"]) == 8974
-    assert round(r["anual"]["primer_anio"]) == 87330
+    # Con el cold storage a 720 horas por mes, como lo cuenta la calculadora de
+    # Huawei (el documento usaba 730: 8.974 y 87.330).
+    assert round(r["progresion"][0]["usd"]) == 5583 and round(r["progresion"][-1]["usd"]) == 8949
+    assert round(r["anual"]["primer_anio"]) == 87183
     assert r["cluster"]["hot"]["disco_gb"] == 4980
 
 
@@ -408,8 +410,27 @@ def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
     """El resumen muestra un renglón por ítem («Nodos hot · 4 × 4 vCPU…»); los
     campos en inglés quedan para cargar la calculadora."""
     r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
-    filas = [(it["que"], it["detalle"]) for it in r["calculadora"]["items"]]
-    assert filas[0] == ("Nodos hot", "4 × 4 vCPU · 32 GB · 360 GB de disco")
-    assert all(q and d for q, d in filas)
+    filas = [(ln["que"], ln["detalle"]) for ln in r["calculadora"]["lineas"]]
+    assert filas == [("Nodos hot", "4 × 4 vCPU · 32 GB · 360 GB de disco"), ("Histórico congelado", "1.530 GB"),
+                     ("Respaldo en OBS", "1.995 GB")]
+    assert sum(ln["usd"] for ln in r["calculadora"]["lineas"]) == pytest.approx(r["calculadora"]["total"])
     vpn = cotizador.cotizar({"gb_por_dia": 30, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
-    assert {"VPN", "Tráfico de la VPN"} <= {it["que"] for it in vpn["calculadora"]["items"]}
+    assert {"VPN", "Tráfico de la VPN"} <= {ln["que"] for ln in vpn["calculadora"]["lineas"]}
+
+
+def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
+    """En la calculadora de Huawei el cold storage (índices congelados) es un
+    campo del mismo Cloud Search Service: «Enable storage and computing
+    separation» y «Standard cold storage capacity». No otro Cloud Search Service
+    (eso es otro cluster). Y cuenta el mes de 720 horas: 1000 GB en LA-Santiago
+    son US$ 23,10 (medido en la calculadora pública el 2026-12-04)."""
+    r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
+    items = r["calculadora"]["items"]
+    assert [it["servicio_n"] for it in items] == ["Cloud Search Service 1", "Object Storage Service 1"]
+    campos = {k: v for k, v, _ in items[0]["campos"]}
+    assert campos["Enable storage and computing separation"] == "Enable"
+    assert campos["Standard cold storage capacity"] == "1530GB"
+    assert not any("Frozen" in k for it in items for k, _, _ in it["campos"])
+    assert not any(it.get("nota") for it in items), "la calculadora sí lo tiene: sin la nota de sumarlo aparte"
+    assert r["calculadora"]["total"] == pytest.approx(r["total_mes"])
+    assert 1000 * cotizador.PRECIOS["congelado_gb_hora"] * cotizador.HORAS_MES_CALCULADORA == pytest.approx(23.10, abs=0.01)

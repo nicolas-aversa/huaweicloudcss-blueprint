@@ -75,6 +75,11 @@ PRECIOS_CAMPOS: list[tuple[str, str, str, float, float]] = [
     ("recargo_por_hora", "Recargo del pago por hora", "sobre el mensual (0,39 = 39 %)", 0, 5),
 ]
 HORAS_MES = 730
+# El cold storage (índices congelados) se paga por GB y hora, y la calculadora
+# de Huawei cuenta el mes de 720 horas: 1000 GB en LA-Santiago suman US$ 23,10
+# (medido en la calculadora pública, 2026-12-04). Con 730 la cotización y la
+# calculadora no daban lo mismo.
+HORAS_MES_CALCULADORA = 720
 # (vCPU, RAM GB, US$ por mes, disco máximo por nodo en GB; 0 = no es de datos)
 FLAVORS: dict[str, tuple[int, int, float, int]] = {
     "4u16g": (4, 16, 127.05, 0),
@@ -534,7 +539,7 @@ def _mes(e: dict, cluster: dict, gb_hot: float, gb_viejo: float) -> dict:
     p = e["precios"]
     congelado = gb_viejo if e["resto"] == "congelados" else 0.0
     obs_gb = gb_hot + gb_viejo if e["respaldo"] else 0.0
-    return {"cluster": cluster["usd"], "congelados": congelado * p["congelado_gb_hora"] * HORAS_MES,
+    return {"cluster": cluster["usd"], "congelados": congelado * p["congelado_gb_hora"] * HORAS_MES_CALCULADORA,
             "congelado_gb": congelado, "obs": obs_gb * p["obs_gb"], "obs_gb": obs_gb}
 
 
@@ -585,7 +590,8 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     meses = 12 if anual else 1
     items: list[dict] = []
 
-    def nodos(descripcion: str, clave: str, n: int, disco: str, disco_gb: int, precio_gb: float) -> None:
+    def nodos(descripcion: str, clave: str, n: int, disco: str, disco_gb: int, precio_gb: float,
+              frio_gb: float = 0.0, usd_frio: float = 0.0) -> None:
         usd_nodos, usd_disco = n * p["flavors"][clave], n * disco_gb * precio_gb
         if anual:
             usd_nodos, usd_disco = usd_nodos * p["meses_pago_anual"], usd_disco * p["meses_pago_anual"]
@@ -593,29 +599,34 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
             usd_nodos *= 1 + p["recargo_por_hora"]
         vcpu, ram = FLAVORS[clave][:2]
         items.append({"servicio": "Cloud Search Service", "descripcion": descripcion, "modo": modo, "cantidad": cantidad,
-                      "que": descripcion.replace("Nodos Hot", "Nodos hot").replace("Nodos Cold", "Nodos cold")
-                                        .replace("Nodos Master", "Masters").replace("Nodos Client", "Nodos client"),
-                      "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco",
                       "campos": [["Type", _tipo_en_calculadora(clave, n), usd_nodos],
-                                 ["Node Storage Type", f"{disco} | {disco_gb}GB × {n}", usd_disco]],
-                      "usd": usd_nodos + usd_disco})
+                                 ["Node Storage Type", f"{disco} | {disco_gb}GB × {n}", usd_disco]]
+                      + ([["Enable storage and computing separation", "Enable", 0.0],
+                          ["Standard cold storage capacity", f"{round(frio_gb)}GB", usd_frio]] if frio_gb else []),
+                      "usd": usd_nodos + usd_disco + usd_frio,
+                      "lineas": [{"que": items_que(descripcion), "usd": usd_nodos + usd_disco,
+                                  "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco"}]
+                      + ([{"que": "Histórico congelado", "detalle": f"{_miles(frio_gb)} GB", "usd": usd_frio}]
+                         if frio_gb else [])})
+
+    # El cold storage va dentro del Cloud Search Service de los nodos hot, como en
+    # la calculadora ("Enable storage and computing separation" → "Standard cold
+    # storage capacity"), no como otro Cloud Search Service: eso sería otro cluster.
+    def items_que(descripcion: str) -> str:
+        return {"Nodos Hot": "Nodos hot", "Nodos Cold": "Nodos cold", "Nodos Master": "Masters",
+                "Nodos Client": "Nodos client"}.get(descripcion, descripcion)
 
     hot, cold = cluster["hot"], cluster["cold"]
+    frio_gb = lleno["congelado_gb"]
+    usd_frio = lleno["congelados"] * meses if frio_gb else 0.0
     if cluster["masters"]:
         nodos("Nodos Master", FLAVOR_MASTER, cluster["masters"], "High I/O", DISCO_CLIENTE_MASTER_GB, p["disco_high_gb"])
     nodos("Nodos Hot", hot["flavor"], hot["nodos"], tipo_disco, hot["disco_gb"],
-          p["disco_ultra_gb"] if tipo_disco == "Ultra-high I/O" else p["disco_high_gb"])
+          p["disco_ultra_gb"] if tipo_disco == "Ultra-high I/O" else p["disco_high_gb"], frio_gb, usd_frio)
     if cluster["clientes"]:
         nodos("Nodos Client", FLAVOR_CLIENTE, cluster["clientes"], "Ultra-high I/O", DISCO_CLIENTE_MASTER_GB, p["disco_ultra_gb"])
     if cold:
         nodos("Nodos Cold", cold["flavor"], cold["nodos"], "High I/O", cold["disco_gb"], p["disco_high_gb"])
-    if lleno["congelado_gb"]:
-        usd = lleno["congelados"] * meses
-        items.append({"servicio": "Cloud Search Service", "descripcion": "Índices congelados", "modo": "Pay-per-use",
-                      "que": "Histórico congelado", "detalle": f"{_miles(lleno['congelado_gb'])} GB",
-                      "cantidad": por_uso, "campos": [["Frozen index storage", f"{round(lleno['congelado_gb'])}GB", usd]],
-                      "usd": usd, "nota": f"Si la calculadora no los ofrece, sumalos aparte (US$ "
-                                          f"{_dec(p['congelado_gb_hora'], 8)} por GB y hora)."})
     if lleno["obs_gb"]:
         if anual:
             tb = math.ceil(lleno["obs_gb"] / 1024 - 1e-9)
@@ -650,11 +661,14 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     # Numerados como en el export: «Cloud Search Service 1», «Elastic IP 2»...
     vistos: dict[str, int] = {}
     for it in items:
+        it.setdefault("lineas", [{"que": it.get("que", it["descripcion"]), "detalle": it.get("detalle", ""),
+                                  "usd": it["usd"]}])
         vistos[it["servicio"]] = vistos.get(it["servicio"], 0) + 1
         it["servicio_n"] = f"{it['servicio']} {vistos[it['servicio']]}"
         it["region"], it["az"] = p["region"], "General AZ"
     return {"url": CALCULADORA_URL, "region": p["region"], "periodo": "por año" if anual else "por mes",
-            "items": items, "total": sum(it["usd"] for it in items)}
+            "items": items, "lineas": [ln for it in items for ln in it["lineas"]],
+            "total": sum(it["usd"] for it in items)}
 
 
 def _gb(x: float) -> str:

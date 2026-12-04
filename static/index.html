@@ -8987,7 +8987,9 @@
     function cotizacionHTML(r) {
       const ap = r.a_pagar;
       const [titulo, sufijo] = _COT_MODOS[ap.modo] || _COT_MODOS.mensual;
-      const lineas = r.calculadora.items.map(it => `<li><span class="cot__linea-que">${escapeHtml(it.que || it.descripcion)}</span>`
+      // Los renglones salen de `calculadora.lineas`: un ítem de la calculadora puede
+      // traer dos (los nodos hot y, en el mismo ítem, el cold storage).
+      const lineas = (r.calculadora.lineas || r.calculadora.items).map(it => `<li><span class="cot__linea-que">${escapeHtml(it.que || it.descripcion)}</span>`
         + `<span class="cot__linea-det">${escapeHtml(it.detalle || '')}</span><span class="cot__linea-usd">${_cotUsd(it.usd)}</span></li>`).join('');
       const avisos = r.avisos.length ? `<div class="cot__avisos" role="note">${icon('alert-triangle')}`
         + `<ul>${r.avisos.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></div>` : '';
