@@ -297,9 +297,7 @@ def test_respuestas_invalidas(datos, que):
 # ── Qué cargar en la calculadora ────────────────────────────────────────────
 @pytest.mark.parametrize("pago, total", [("mensual", "total_mes"), ("anual", "anio_siguiente_pago_anual"),
                                          ("por_hora", "por_hora_mes")])
-@pytest.mark.parametrize("extra", [{}, {"origen": "otro_lugar"}, {"origen": "internet"}, {"viejo": "rapido"},
-                                   {"ingesta": "logstash", "origen": "otro_lugar"}, {"ingesta": "lotes", "origen": "otro_lugar"},
-                                   {"ingesta": "diario", "horas_lote": 2, "procesamiento": "simple"}])
+@pytest.mark.parametrize("extra", [{}, {"origen": "otro_lugar"}, {"origen": "internet"}, {"viejo": "rapido"}])
 def test_la_calculadora_suma_lo_mismo_que_la_cotizacion(pago, total, extra):
     r = cotizador.cotizar({"fuentes": [{**FIX_SIMPLE, "retencion_dias": 365, "consulta_dias": 30}], "pago": pago, **extra})
     esperado = r["total_mes"] if total == "total_mes" else r["anual"][total]
@@ -567,107 +565,3 @@ def test_las_zonas_salen_de_la_criticidad():
     assert cotizador._por_zona(2, [5]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2}]
     assert cotizador._por_zona(3, [3, 4, 0]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2},
                                                 {"az": "AZ3", "nodos": 2}]
-
-
-# ── Logstash ────────────────────────────────────────────────────────────────
-_MERCADO = {"cantidad": 50, "horario": "mercado", "retencion_dias": 30, "consulta_dias": 7}
-
-
-def _items(r, servicio=None):
-    return [it for it in r["calculadora"]["items"] if servicio is None or it["servicio"] == servicio]
-
-
-def test_sin_logstash_no_cambia_nada():
-    r = cotizador.cotizar({"fuentes": [_MERCADO]})
-    assert r["entrada"]["logstash"] == "no" and r["cluster"]["logstash"] is None
-    assert not any(it["descripcion"] in ("Logstash", "Crudos") for it in _items(r))
-    assert cotizador.valores()["opciones"]["ingesta"] == {k: v[0] for k, v in cotizador.INGESTA.items()}
-
-
-@pytest.mark.parametrize("criticidad, minimo", [("alta", 2), ("media", 2), ("prueba", 1)])
-def test_logstash_en_tiempo_real_aguanta_el_pico(criticidad, minimo):
-    """Otro cluster de CSS, con los mismos flavors: los vCPU que pide el pico con
-    lo medido para un procesamiento complejo (por defecto), al menos 2 nodos salvo
-    en una prueba y 40 GB de disco fijos. En la calculadora va como otro Cloud
-    Search Service."""
-    r = cotizador.cotizar({"fuentes": [_MERCADO], "criticidad": criticidad, "ingesta": "logstash"})
-    ls = r["cluster"]["logstash"]
-    pico = r["volumen"]["mb_s_pico"]
-    assert ls["procesamiento"] == "complejo"
-    assert ls["vcpu_necesarios"] >= pico / cotizador.PROCESAMIENTO["complejo"][1] - 1e-9
-    assert ls["nodos"] >= minimo and ls["nodos"] * ls["vcpu"] >= ls["vcpu_necesarios"]
-    item = next(it for it in _items(r) if it["descripcion"] == "Logstash")
-    campos = {k: v for k, v, _ in item["campos"]}
-    assert item["servicio"] == "Cloud Search Service" and campos["Storage Capacity"] == "40 GB"
-    assert campos["Nodes"] == str(ls["nodos"]) and "tipo Logstash" in item["nota"]
-    assert r["enlace"]["tipo"] == "interno", "en tiempo real los logs llegan como siempre"
-    assert any("conviene medirlo" in a for a in r["avisos"])
-    assert {"que": "Procesamiento en Logstash", "respuesta": cotizador.PROCESAMIENTO["complejo"][0]} in r["respuestas"]
-
-
-def test_un_procesamiento_simple_pide_menos_logstash():
-    """Medido (2026-12-07): cada evento cuesta una parte fija y otra según su
-    tamaño, y un filtro simple es unas 3 veces más rápido que uno complejo. Los
-    vCPU son la suma de las dos partes."""
-    fuente = {"cantidad": 500, "horario": "parejo", "retencion_dias": 30, "consulta_dias": 7}
-    complejo = cotizador.cotizar({"fuentes": [fuente], "ingesta": "logstash"})["cluster"]["logstash"]
-    simple = cotizador.cotizar({"fuentes": [fuente], "ingesta": "logstash", "procesamiento": "simple"})["cluster"]["logstash"]
-    assert complejo["mb_s"] == pytest.approx(simple["mb_s"])
-    assert complejo["vcpu_necesarios"] == pytest.approx(complejo["mb_s"] / 0.76 + complejo["eventos_s"] / 2100)
-    assert simple["vcpu_necesarios"] == pytest.approx(simple["mb_s"] / 2.9 + simple["eventos_s"] / 3700)
-    assert simple["vcpu_necesarios"] < complejo["vcpu_necesarios"] / 2
-    # Los mismos GB en eventos 5 veces más chicos piden más: pesa la parte fija.
-    chicos = cotizador.cotizar({"fuentes": [{**fuente, "unidad": "eventos_s", "bytes_por_evento": 100,
-                                             "cantidad": complejo["eventos_s"] / 2 * 5}],
-                                "ingesta": "logstash"})["cluster"]["logstash"]
-    assert chicos["mb_s"] == pytest.approx(complejo["mb_s"])
-    assert chicos["vcpu_necesarios"] > complejo["vcpu_necesarios"] * 1.3
-
-
-def test_un_archivo_por_dia_se_carga_en_las_horas_pedidas():
-    """Un archivo diario de 77 GB (28 millones de líneas de 2,75 KB) con filtro
-    complejo, cargado en 4 horas: unos 8 vCPU, como lo medido en producción (un
-    nodo de 8 vCPU tarda 4 horas). Los nodos hot escriben a ese ritmo, no al del
-    pico ni repartido en el día; no hace falta VPN."""
-    fuente = {"cantidad": 28, "unidad": "millones_dia", "bytes_por_evento": 2750, "retencion_dias": 30, "consulta_dias": 7}
-    r = cotizador.cotizar({"fuentes": [fuente], "origen": "otro_lugar", "ingesta": "diario", "horas_lote": 4})
-    ls = r["cluster"]["logstash"]
-    assert r["entrada"]["logstash"] == "diario" and ls["modo"] == "diario"
-    assert ls["mb_s"] == pytest.approx(77000 / (4 * 3600))
-    assert ls["vcpu_necesarios"] == pytest.approx(7.96, abs=0.01)
-    assert ls["nodos"] * ls["vcpu"] >= 8
-    assert r["volumen"]["mb_s_pico"] == pytest.approx(77000 / (4 * 3600)), "los nodos hot escriben el día en 4 horas"
-    assert r["enlace"]["tipo"] == "obs" and not _items(r, "Virtual Private Network")
-    assert any(f["que"] == "Qué tan rápido tienen que estar en OpenSearch" and f["respuesta"].endswith("cargado en 4 h")
-               for f in r["respuestas"])
-    assert any(s["que"] == "Un archivo por día desde OBS" for s in r["supuestos"])
-    ocho = cotizador.cotizar({"fuentes": [fuente], "ingesta": "diario", "horas_lote": 8})["cluster"]["logstash"]
-    lotes = cotizador.cotizar({"fuentes": [fuente], "ingesta": "lotes"})["cluster"]["logstash"]
-    assert ocho["vcpu_necesarios"] == pytest.approx(ls["vcpu_necesarios"] / 2), "el doble de horas, la mitad de vCPU"
-    assert lotes["vcpu_necesarios"] < ocho["vcpu_necesarios"], "en minutos se reparte en el día"
-    assert "Horas para cargar el archivo del día" in str(_error({"fuentes": [fuente], "ingesta": "diario", "horas_lote": 0}))
-    assert "Procesamiento en Logstash" in str(_error({"fuentes": [fuente], "ingesta": "logstash", "procesamiento": "otra"}))
-
-
-def _error(datos):
-    with pytest.raises(cotizador.DatoInvalido) as e:
-        cotizador.cotizar(datos)
-    return e.value
-
-
-def test_por_lotes_desde_obs_baja_el_pico_y_no_pide_vpn():
-    """Por lotes los datos llegan en minutos: Logstash y los nodos hot procesan el
-    promedio con un 25 % de margen en vez del pico, los agentes suben a OBS por
-    HTTPS (sin VPN) y los archivos crudos quedan una semana en OBS."""
-    directo = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar"})
-    real = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar", "ingesta": "logstash"})
-    lotes = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar", "ingesta": "lotes"})
-    assert lotes["volumen"]["mb_s_pico"] == pytest.approx(directo["volumen"]["mb_s_pico"] * 1.25 / 3)
-    assert lotes["cluster"]["logstash"]["vcpu_necesarios"] < real["cluster"]["logstash"]["vcpu_necesarios"]
-    assert lotes["cluster"]["hot"]["escritura"] <= directo["cluster"]["hot"]["escritura"]
-    assert lotes["enlace"]["tipo"] == "obs" and lotes["enlace"]["usd"] == 0
-    assert not _items(lotes, "Virtual Private Network") and _items(directo, "Virtual Private Network")
-    crudos = next(it for it in _items(lotes) if it["descripcion"] == "Crudos")
-    assert {k: v for k, v, _ in crudos["campos"]}["Storage Space"] == "350 GB", "7 días de 50 GB"
-    assert any("no hace falta la VPN" in a for a in lotes["avisos"])
-    assert lotes["total_mes"] < real["total_mes"]

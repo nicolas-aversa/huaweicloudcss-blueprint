@@ -3343,9 +3343,6 @@
                 <h3 class="cot__sec">Servicio</h3>
                 <label class="cot__campo"><span>Criticidad</span><select class="form-select" name="criticidad" data-opciones="criticidad"></select></label>
                 <label class="cot__campo"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
-                <label class="cot__campo" title="En minutos, Logstash carga por lotes desde OBS: Logstash y el cluster se dimensionan con el promedio y no hace falta VPN para los logs. Una vez por día: el archivo del día se carga en las horas que indiques"><span>Datos en OpenSearch</span><select class="form-select" name="ingesta" data-opciones="ingesta"></select></label>
-                <label class="cot__campo" data-si-diario hidden title="Logstash y los nodos hot escriben el día entero en este plazo: menos horas, más servidores"><span>Horas para cargar el archivo del día</span><input class="form-input" type="number" name="horas_lote" min="0.5" max="24" step="0.5"></label>
-                <label class="cot__campo" data-si-logstash hidden title="Cuánto procesa Logstash por vCPU: complejo (JSON, scripts, varios pasos) es unas 3 veces más lento que separar campos. Si no se sabe, complejo"><span>Procesamiento en Logstash</span><select class="form-select" name="procesamiento" data-opciones="procesamiento"></select></label>
                 <label class="cot__campo" data-si-viejo><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
                 <label class="cot__campo"><span>Pago</span><select class="form-select" name="pago" data-opciones="pago"></select></label>
                 <!-- Los ajustes técnicos y los precios editables se sacaron (2026-12-04):
@@ -8864,10 +8861,6 @@
       // Sin histórico (todo al instante), no se pregunta cómo se busca.
       const conViejo = d.fuentes.some(f => f.consulta_dias !== 'todo' && Number(f.consulta_dias ?? 7) < Number(f.retencion_dias ?? 30));
       form.querySelectorAll('[data-si-viejo]').forEach(c => { c.hidden = !conViejo; });
-      // Lo de Logstash solo si pasa por Logstash; las horas, solo con un archivo por día.
-      const ingesta = d.ingesta || 'directo';
-      form.querySelectorAll('[data-si-logstash]').forEach(c => { c.hidden = ingesta === 'directo'; });
-      form.querySelectorAll('[data-si-diario]').forEach(c => { c.hidden = ingesta !== 'diario'; });
       return d;
     }
 
