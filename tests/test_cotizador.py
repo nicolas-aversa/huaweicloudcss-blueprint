@@ -359,7 +359,10 @@ def test_la_vpn_va_en_un_solo_item_con_todos_sus_campos():
     assert (campos["Billing Mode"], campos["Billed By"], campos["Required Duration"]) == ("Pay-per-use", "Traffic", "730 hour")
     por_eip = int(campos["Traffic Volume"].split()[0])
     assert vpn["usd"] == pytest.approx(0.33 * 730 + 2 * por_eip * 0.081)
-    assert por_eip == max(1, math.ceil(por_hora["enlace"]["vuelta_gb_mes"] / 2 - 1e-9)), "la mitad: es por cada EIP"
+    assert por_hora["enlace"]["vuelta_gb_mes"] < 300 and por_eip == 150,         "se cotiza un tope de 300 GB por mes (si sale menos, se cobra menos), la mitad por cada EIP"
+    mucho = cotizador.cotizar({"fuentes": [{"cantidad": 3000}], "origen": "otro_lugar", "pago": "por_hora"})
+    assert mucho["enlace"]["vuelta_gb_mes"] > 300
+    assert {k: v for k, v, _ in _vpn(mucho)["campos"]}["Traffic Volume"] ==         f"{math.ceil(mucho['enlace']['vuelta_gb_mes'] / 2 - 1e-9)} GB", "si se estima más, lo estimado"
     grande = cotizador.cotizar({"fuentes": [{"cantidad": 500}], "origen": "otro_lugar"})
     assert grande["enlace"]["mbit_pico"] > 10 and grande["enlace"]["modos"]["mensual"] == "trafico"
     assert _vpn(grande)["modo"] == "Pay-per-use"

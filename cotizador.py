@@ -134,6 +134,7 @@ IPSEC = 1.05
 RESPUESTA_CORTA_B, RESPUESTA_COMPLETA_B = 29, 243   # vuelta por mensaje (medido)
 MAX_PUBLICO_MBIT = 200
 MAX_VPN_MBIT = 300
+TRAFICO_VPN_MIN_GB = 300       # tope de tráfico que sale por la VPN que se cotiza por mes, si se estima menos
 
 # Una fuente de logs y el resto del formulario. Lo que falta toma este valor.
 FUENTE: dict[str, Any] = {
@@ -612,9 +613,11 @@ def _enlace(e: dict, mb_s_pico: float, eventos_mes: float, log_gb_mes: float) ->
         eip_mbit = max(1, math.ceil(vuelta_mbit - 1e-9), math.ceil(mbit - 1e-9) if mbit > 10 else 0)
 
         def trafico(meses: int) -> tuple[int, float]:
-            # La calculadora cobra «Traffic Volume» por cada una de las 2 EIP: va la
-            # mitad de lo que sale del cluster.
-            por_eip = max(1, math.ceil(vuelta_gb * meses / 2 - 1e-9))
+            # Se cotiza un tope: al menos TRAFICO_VPN_MIN_GB por mes (por tráfico se
+            # paga solo lo que sale, así que si sale menos no se cobra) o lo estimado
+            # si es más. La calculadora cobra «Traffic Volume» por cada una de las 2
+            # EIP: va la mitad.
+            por_eip = math.ceil(max(TRAFICO_VPN_MIN_GB, vuelta_gb) * meses / 2 - 1e-9)
             return por_eip, 2 * por_eip * p["trafico_salida_gb"]
 
         ancho_mes = p["vpn_gateway_mes"] + 2 * eip_mbit * p["ancho_banda_mbit"]
@@ -777,10 +780,12 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
                                      ["Required Duration", f"{horas_vpn} hour", 0.0]],
                           "usd": gateway + trafico,
                           # La calculadora cobra el tráfico por cada una de las 2 EIP.
-                          "nota": "Traffic Volume es por cada una de las 2 IP públicas: va la mitad de lo que sale del cluster.",
+                          "nota": f"Traffic Volume es por cada una de las 2 IP públicas: va la mitad de los "
+                                  f"{_miles(2 * por_eip)} GB que se cotizan. Se paga solo lo que sale: si sale menos, se cobra menos.",
                           "lineas": [{"que": "VPN", "detalle": "gateway Professional 1, pago por uso", "usd": gateway},
                                      {"que": "Tráfico de la VPN",
-                                      "detalle": f"{_miles(enlace['vuelta_gb_mes'] * meses)} GB que salen del cluster",
+                                      "detalle": f"hasta {_miles(2 * por_eip)} GB que salen del cluster "
+                                                 f"(se estiman {_miles(enlace['vuelta_gb_mes'] * meses)}); se paga lo que sale",
                                       "usd": trafico}]})
     # Numerados como en el export: «Cloud Search Service 1», «Elastic IP 2»...
     vistos: dict[str, int] = {}
