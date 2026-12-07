@@ -134,15 +134,30 @@ MAX_PUBLICO_MBIT = 200
 MAX_VPN_MBIT = 300
 TRAFICO_VPN_MIN_GB = 300       # tope de tráfico que sale por la VPN que se cotiza por mes, si se estima menos
 # Logstash: otro cluster de CSS, con los mismos flavors y 40 GB de disco fijos por
-# nodo. Huawei no publica cuánto procesa un nodo: se supone, sin medir y del lado
-# conservador, 1 MB/s y 2.000 eventos/s por vCPU (parseo simple, un worker por vCPU).
-LOGSTASH_MB_S_POR_VCPU = 1.0
-LOGSTASH_EVENTOS_S_POR_VCPU = 2000
+# nodo. Huawei no publica cuánto procesa un nodo. Medido (2026-12-07):
+# - En producción, un filtro complejo (grok, fingerprint, 2 kv, json y 3 ruby)
+#   carga 77 GB por día (28 millones de líneas de 2,75 KB) en 4 horas con un nodo
+#   de 8 vCPU, escribiendo en CSS: 243 eventos/s por vCPU de punta a punta.
+# - En una prueba local (Logstash 7.10, 2 CPU, líneas sintéticas de la misma
+#   forma de 2,8 y de 0,75 KB) cada evento cuesta una parte fija y otra según su
+#   tamaño: complejo, 81 µs + 0,23 µs por byte; simple (grok, kv y date), 46 µs +
+#   0,06 µs por byte, unas 3 veces más rápido. Leer un .gz de a un archivo, sin
+#   filtro, dio 25.000 a 35.000 líneas/s: la lectura no es el cuello.
+# Se toma la proporción local escalada para que el complejo dé lo de producción
+# (×5,85: CPU más lenta y la escritura en CSS). Los vCPU son la suma de las dos
+# partes: MB/s ÷ el primero + eventos/s ÷ el segundo.
+# (texto, MB/s por vCPU, eventos/s por vCPU)
+PROCESAMIENTO: dict[str, tuple[str, float, float]] = {
+    "complejo": ("Complejo: JSON, scripts, varios pasos", 0.76, 2100),
+    "simple": ("Simple: separar campos (grok, kv)", 2.9, 3700),
+}
 LOGSTASH_DISCO_GB = 40
 # Por lotes desde OBS, los datos llegan en minutos: alcanza con procesar el promedio
 # de las horas activas y un 25 % más para ponerse al día después de un pico. Eso
-# baja lo que tienen que escribir los nodos hot. Los archivos crudos quedan una
-# semana en OBS y los agentes los suben por HTTPS (la entrada a Huawei no se cobra).
+# baja lo que tienen que escribir los nodos hot. Con un archivo por día, lo que
+# manda es en cuántas horas tiene que quedar cargado: Logstash y los nodos hot lo
+# escriben todo en ese plazo. Los archivos crudos quedan una semana en OBS y los
+# agentes los suben por HTTPS (la entrada a Huawei no se cobra).
 PICO_LOTES = 1.25
 CRUDOS_OBS_DIAS = 7
 
@@ -156,6 +171,7 @@ DEFAULTS: dict[str, Any] = {
     "crecimiento": 1.33, "mb_s_por_vcpu": 1.0,
     "flavor_hot": "auto", "nodos_hot": 0, "disco_hot_gb": 0, "disco_hot": "ultra",
     "flavor_cold": "auto", "nodos_cold": 0, "masters": "regla", "pago": "mensual", "logstash": "no",
+    "procesamiento": "complejo", "horas_lote": 4,
 }
 
 # (etiqueta, mínimo, máximo, entero): la etiqueta es la del formulario, para
@@ -177,6 +193,7 @@ _CAMPOS: dict[str, tuple[str, float, float, bool]] = {
     "nodos_hot": ("Nodos hot", 0, MAX_NODOS, True),
     "disco_hot_gb": ("Disco por nodo hot (GB)", 0, max(v[3] for v in FLAVORS.values()), True),
     "nodos_cold": ("Nodos cold", 0, MAX_COLD, True),
+    "horas_lote": ("Horas para cargar el archivo del día", 0.5, 24, False),
 }
 _OPCIONES: dict[str, tuple[str, tuple[str, ...]]] = {
     "resto": ("Pasados los días en hot, va a", ("congelados", "cold")),
@@ -186,7 +203,8 @@ _OPCIONES: dict[str, tuple[str, tuple[str, ...]]] = {
     "flavor_hot": ("Flavor hot", ("auto",) + DE_DATOS),
     "flavor_cold": ("Flavor cold", ("auto",) + DE_DATOS),
     "pago": ("Cómo se va a pagar", ("mensual", "anual", "por_hora")),
-    "logstash": ("Logstash", ("no", "tiempo_real", "lotes")),
+    "logstash": ("Logstash", ("no", "tiempo_real", "lotes", "diario")),
+    "procesamiento": ("Procesamiento en Logstash", tuple(PROCESAMIENTO)),
 }
 
 # ── El formulario simple ────────────────────────────────────────────────────
@@ -234,8 +252,10 @@ INGESTA: dict[str, tuple[str, str]] = {
     "directo": ("En segundos, directo de los agentes", "no"),
     "logstash": ("En segundos, pasando por Logstash", "tiempo_real"),
     "lotes": ("En minutos, por lotes desde OBS (Logstash)", "lotes"),
+    "diario": ("Una vez por día, un archivo desde OBS (Logstash)", "diario"),
 }
 SIMPLE: dict[str, Any] = {"criticidad": "alta", "viejo": "lento", "origen": "misma_region", "ingesta": "directo",
+                          "procesamiento": DEFAULTS["procesamiento"], "horas_lote": DEFAULTS["horas_lote"],
                           "pago": "mensual"}
 FUENTE_SIMPLE: dict[str, Any] = {
     "nombre": "", "cantidad": 50, "unidad": "gb_dia", "horario": "parejo", "retencion_dias": 30, "consulta_dias": 7,
@@ -605,18 +625,37 @@ def _mes(e: dict, cluster: dict, gb_hot: float, gb_viejo: float) -> dict:
             "congelado_gb": congelado, "obs": obs_gb * p["obs_gb"], "obs_gb": obs_gb}
 
 
+def _como_carga(e: dict) -> str:
+    """Cómo carga Logstash, en pocas palabras."""
+    return {"tiempo_real": "en tiempo real", "lotes": "por lotes desde OBS",
+            "diario": f"un archivo por día desde OBS, cargado en {_dec(e['horas_lote'])} h"}[e["logstash"]]
+
+
+def _ritmo(e: dict, v: dict) -> tuple[float, float]:
+    """MB/s y eventos/s que tienen que escribir Logstash y los nodos hot: el pico
+    si llegan en segundos; por lotes, el promedio con margen; con un archivo por
+    día, el día entero en las horas que haya para cargarlo."""
+    if e["logstash"] == "lotes":
+        return v["mb_s_lotes"], v["eventos_s_lotes"]
+    if e["logstash"] == "diario":
+        segundos = e["horas_lote"] * 3600
+        return v["gb_dia"] * 1000 / segundos, v["eventos_dia"] / segundos
+    return v["mb_s_pico"], v["eventos_s_pico"]
+
+
 def _logstash(e: dict, vols: list[dict]) -> "dict | None":
-    """El cluster de Logstash: los vCPU que pide el pico (en tiempo real) o el
-    promedio con margen (por lotes), con el supuesto de LOGSTASH_*_POR_VCPU. Al
-    menos 2 nodos salvo en una prueba de concepto, para que la caída de uno no
-    corte la carga; en múltiplos de las AZ. El más barato y, entre los que cuestan
-    lo mismo (±3 %), el de menos nodos."""
+    """El cluster de Logstash: los vCPU que pide el ritmo de carga (_ritmo) según
+    lo pesado del procesamiento (PROCESAMIENTO). Al menos 2 nodos salvo en una
+    prueba de concepto, para que la caída de uno no corte la carga; en múltiplos
+    de las AZ. El más barato y, entre los que cuestan lo mismo (±3 %), el de
+    menos nodos."""
     if e["logstash"] == "no":
         return None
-    p, lotes = e["precios"], e["logstash"] == "lotes"
-    mb_s = sum(v["mb_s_lotes" if lotes else "mb_s_pico"] for v in vols)
-    eventos_s = sum(v["eventos_s_lotes" if lotes else "eventos_s_pico"] for v in vols)
-    vcpu = max(mb_s / LOGSTASH_MB_S_POR_VCPU, eventos_s / LOGSTASH_EVENTOS_S_POR_VCPU)
+    p = e["precios"]
+    ritmos = [_ritmo(e, v) for v in vols]
+    mb_s, eventos_s = sum(r[0] for r in ritmos), sum(r[1] for r in ritmos)
+    _, mb_s_vcpu, eventos_s_vcpu = PROCESAMIENTO[e["procesamiento"]]
+    vcpu = mb_s / mb_s_vcpu + eventos_s / eventos_s_vcpu
     minimo = 1 if e["replicas"] == 0 else 2
     opciones = []
     for clave, (vc, ram, _, _) in FLAVORS.items():
@@ -626,7 +665,8 @@ def _logstash(e: dict, vols: list[dict]) -> "dict | None":
                          "usd": nodos_usd + n * LOGSTASH_DISCO_GB * p["disco_high_gb"]})
     barato = min(o["usd"] for o in opciones)
     elegido = min((o for o in opciones if o["usd"] <= barato * (1 + TOLERANCIA_PRECIO)), key=lambda o: (o["nodos"], o["usd"]))
-    return elegido | {"modo": e["logstash"], "vcpu_necesarios": vcpu, "mb_s": mb_s, "eventos_s": eventos_s}
+    return elegido | {"modo": e["logstash"], "procesamiento": e["procesamiento"], "vcpu_necesarios": vcpu,
+                      "mb_s": mb_s, "eventos_s": eventos_s}
 
 
 def _enlace(e: dict, mb_s_pico: float, eventos_mes: float, log_gb_mes: float) -> dict:
@@ -767,7 +807,7 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
         nodos("Logstash", logstash["flavor"], logstash["nodos"], "High I/O", LOGSTASH_DISCO_GB, p["disco_high_gb"])
         items[-1]["nota"] = ("Es otro cluster de CSS, de tipo Logstash: en la calculadora va como otro Cloud Search "
                              "Service. El disco de cada nodo es fijo, de 40 GB.")
-        items[-1]["lineas"][0]["detalle"] += " · " + ("por lotes desde OBS" if logstash["modo"] == "lotes" else "en tiempo real")
+        items[-1]["lineas"][0]["detalle"] += " · " + _como_carga(e)
     if lleno["obs_gb"]:
         if anual:
             tb = math.ceil(lleno["obs_gb"] / 1024 - 1e-9)
@@ -864,7 +904,10 @@ def _respuestas(e: dict, vols: list[dict], simple: dict, hay_resto: bool, a_mano
     if hay_resto:
         filas.append({"que": "Lo que ya no se consulta seguido", "respuesta": LO_VIEJO[simple["viejo"]][0]})
     filas.append({"que": "Dónde están los sistemas que generan los logs", "respuesta": ORIGEN[simple["origen"]][0]})
-    filas.append({"que": "Qué tan rápido tienen que estar en OpenSearch", "respuesta": INGESTA[simple["ingesta"]][0]})
+    filas.append({"que": "Qué tan rápido tienen que estar en OpenSearch", "respuesta": INGESTA[simple["ingesta"]][0]
+                  + (f", cargado en {_dec(e['horas_lote'])} h" if e["logstash"] == "diario" else "")})
+    if e["logstash"] != "no":
+        filas.append({"que": "Procesamiento en Logstash", "respuesta": PROCESAMIENTO[e["procesamiento"]][0]})
     filas.append({"que": "Cómo se va a pagar", "respuesta": PAGO[e["pago"]]})
     if simple["tecnicos"] or a_mano:
         filas.append({"que": "Ajustes técnicos", "respuesta": "Se cambiaron a mano: "
@@ -884,8 +927,7 @@ def _ficha(e: dict, vols: list[dict], cluster: dict, enlace: dict, hay_resto: bo
         servidores.append(f"{cluster['masters']} × {_flavor(FLAVOR_MASTER).replace(' y ', ' · ')} (coordinan)")
     ls = cluster.get("logstash")
     if ls:
-        servidores.append(f"{ls['nodos']} × {ls['vcpu']} vCPU · {ls['ram']} GB de Logstash "
-                          f"({'por lotes desde OBS' if ls['modo'] == 'lotes' else 'en tiempo real'})")
+        servidores.append(f"{ls['nodos']} × {ls['vcpu']} vCPU · {ls['ram']} GB de Logstash ({_como_carga(e)})")
     hot_dias = sorted({min(v["dias_hot"], v["retencion_dias"]) for v in vols})
     al_instante = _plazo(hot_dias[0]) if len(hot_dias) == 1 else f"{_plazo(hot_dias[0])} a {_plazo(hot_dias[-1])}"
     datos = [f"{al_instante} al instante"]
@@ -950,6 +992,9 @@ def _explicacion(e: dict, vols: list[dict], cluster: dict, enlace: dict, hay_res
         lineas.append("Los logs llegan por la red interna de Huawei Cloud, sin costo de tráfico.")
     elif enlace["tipo"] == "vpn":
         lineas.append(f"Los logs llegan por una VPN; en el pico, unos {_miles(enlace['mbit_pico'])} Mbit/s.")
+    elif enlace["tipo"] == "obs" and e["logstash"] == "diario":
+        lineas.append(f"Los logs se suben a OBS en un archivo por día y Logstash lo carga en {_dec(e['horas_lote'])} "
+                      "horas; la subida no tiene costo de tráfico.")
     elif enlace["tipo"] == "obs":
         lineas.append("Los logs se suben como archivos a OBS y Logstash los carga por lotes: están en OpenSearch en "
                       "minutos y la subida no tiene costo de tráfico.")
@@ -976,13 +1021,13 @@ def cotizar(datos: dict) -> dict[str, Any]:
 
     # Por lotes desde OBS los agentes suben los archivos por HTTPS: no hace falta
     # enlace para los logs (ni VPN ni acceso público).
-    lotes = e["logstash"] == "lotes"
+    lotes = e["logstash"] in ("lotes", "diario")
     if lotes:
         e["enlace"] = "obs"
     # Lo que pide el conjunto: los picos se suman (como si coincidieran) y cada
     # fuente guarda en hot sus días más uno. Por lotes, los nodos hot escriben al
     # ritmo de Logstash, no al del pico.
-    mb_s_pico = sum(v["mb_s_lotes" if lotes else "mb_s_pico"] for v in vols)
+    mb_s_pico = sum(_ritmo(e, v)[0] for v in vols)
     disco_hot = sum(v["indice_gb_dia"] * copias * (v["dias_con_log_hot"] + 1) for v in vols) / USO_DISCO
     gb_hot, gb_viejo = _guardado(vols)
     hay_resto = gb_viejo > 0
@@ -1044,7 +1089,7 @@ def cotizar(datos: dict) -> dict[str, Any]:
     crudos_usd = crudos_gb * p["obs_gb"]
     if logstash:
         costos.append({"concepto": "Logstash", "detalle": f"{logstash['nodos']} de {_flavor(logstash['flavor'])}, "
-                       f"{'por lotes desde OBS' if lotes else 'en tiempo real'}", "usd": logstash["usd"]})
+                       f"{_como_carga(e)}", "usd": logstash["usd"]})
     if crudos_gb:
         costos.append({"concepto": "Logs crudos en OBS", "detalle": f"{_miles(crudos_gb)} GB, los últimos {CRUDOS_OBS_DIAS} días",
                        "usd": crudos_usd})
@@ -1124,8 +1169,8 @@ def cotizar(datos: dict) -> dict[str, Any]:
     if e["enlace"] == "vpn":
         avisos.append(f"Incluye la VPN del lado de {p['region']}; la del origen va aparte.")
     if logstash:
-        avisos.append(f"Logstash está dimensionado con un supuesto sin medir ({_dec(LOGSTASH_MB_S_POR_VCPU)} MB/s por vCPU): "
-                      "conviene medirlo con los logs del cliente.")
+        avisos.append(f"Logstash está dimensionado con lo medido para un procesamiento {e['procesamiento']}: depende "
+                      "del filtro, conviene medirlo con los logs del cliente.")
     if lotes and simple["origen"] != "misma_region":
         avisos.append("Por lotes, los agentes suben los archivos a OBS por HTTPS: para los logs no hace falta la VPN ni "
                       "el acceso público.")
@@ -1175,14 +1220,22 @@ def cotizar(datos: dict) -> dict[str, Any]:
         supuestos.insert(0, ("Hardware elegido a mano", "Se respeta lo que se cargó (flavor, nodos, disco o masters); los "
                                                          "avisos dicen si no alcanza."))
     if logstash:
-        supuestos.append(("Logstash", f"Huawei no publica cuánto procesa un nodo: se suponen, sin medir, "
-                                      f"{_dec(LOGSTASH_MB_S_POR_VCPU)} MB/s y {_miles(LOGSTASH_EVENTOS_S_POR_VCPU)} eventos/s "
-                                      "por vCPU (parseo simple), al menos 2 nodos salvo en una prueba y 40 GB de disco "
-                                      "fijos por nodo."))
-    if lotes:
+        complejo, simple_ = PROCESAMIENTO["complejo"], PROCESAMIENTO["simple"]
+        supuestos.append(("Logstash", "Huawei no publica cuánto procesa un nodo. Medido: un filtro complejo (JSON, scripts, "
+                                      "varios pasos) carga en producción 77 GB por día (líneas de 2,75 KB) en 4 horas con 8 "
+                                      "vCPU, escribiendo en CSS. En una prueba local cada evento costó una parte fija y otra "
+                                      "según su tamaño, y uno simple (grok y kv) fue unas 3 veces más rápido. Los vCPU son "
+                                      f"MB/s ÷ {_dec(complejo[1], 2)} + eventos/s ÷ {_miles(complejo[2])} con un procesamiento "
+                                      f"complejo, y MB/s ÷ {_dec(simple_[1])} + eventos/s ÷ {_miles(simple_[2])} con uno "
+                                      "simple. Al menos 2 nodos salvo en una prueba y 40 GB de disco fijos por nodo."))
+    if e["logstash"] == "lotes":
         supuestos.append(("Por lotes desde OBS", f"Logstash y los nodos hot procesan el promedio de las horas activas y un "
                                                 f"{_pct(PICO_LOTES - 1)} más para ponerse al día después de un pico; los "
                                                 f"archivos crudos quedan {CRUDOS_OBS_DIAS} días en OBS."))
+    elif e["logstash"] == "diario":
+        supuestos.append(("Un archivo por día desde OBS", f"Logstash y los nodos hot escriben el día entero en "
+                                                         f"{_dec(e['horas_lote'])} horas; los archivos crudos quedan "
+                                                         f"{CRUDOS_OBS_DIAS} días en OBS."))
     if e["enlace"] not in ("interno", "obs"):
         supuestos.append(("Red", "Unos 0,45 bytes por byte de log con gzip y HTTPS (150 de 333, medido), más un 5 % de IPsec "
                                  f"en una VPN; de vuelta, {RESPUESTA_CORTA_B} bytes por mensaje con la respuesta corta de "
@@ -1243,6 +1296,7 @@ def valores() -> dict[str, Any]:
             "viejo": {k: v[0] for k, v in LO_VIEJO.items()},
             "origen": {k: v[0] for k, v in ORIGEN.items()},
             "ingesta": {k: v[0] for k, v in INGESTA.items()},
+            "procesamiento": {k: v[0] for k, v in PROCESAMIENTO.items()},
             "pago": PAGO,
         },
         "calculadora_url": CALCULADORA_URL,
