@@ -297,7 +297,8 @@ def test_respuestas_invalidas(datos, que):
 # ── Qué cargar en la calculadora ────────────────────────────────────────────
 @pytest.mark.parametrize("pago, total", [("mensual", "total_mes"), ("anual", "anio_siguiente_pago_anual"),
                                          ("por_hora", "por_hora_mes")])
-@pytest.mark.parametrize("extra", [{}, {"origen": "otro_lugar"}, {"origen": "internet"}, {"viejo": "rapido"}])
+@pytest.mark.parametrize("extra", [{}, {"origen": "otro_lugar"}, {"origen": "internet"}, {"viejo": "rapido"},
+                                   {"ingesta": "logstash", "origen": "otro_lugar"}, {"ingesta": "lotes", "origen": "otro_lugar"}])
 def test_la_calculadora_suma_lo_mismo_que_la_cotizacion(pago, total, extra):
     r = cotizador.cotizar({"fuentes": [{**FIX_SIMPLE, "retencion_dias": 365, "consulta_dias": 30}], "pago": pago, **extra})
     esperado = r["total_mes"] if total == "total_mes" else r["anual"][total]
@@ -359,10 +360,10 @@ def test_la_vpn_va_en_un_solo_item_con_todos_sus_campos():
     assert (campos["Billing Mode"], campos["Billed By"], campos["Required Duration"]) == ("Pay-per-use", "Traffic", "730 hour")
     por_eip = int(campos["Traffic Volume"].split()[0])
     assert vpn["usd"] == pytest.approx(0.33 * 730 + 2 * por_eip * 0.081)
-    assert por_hora["enlace"]["vuelta_gb_mes"] < 300 and por_eip == 150,         "se cotiza un tope de 300 GB por mes (si sale menos, se cobra menos), la mitad por cada EIP"
+    assert por_hora["enlace"]["vuelta_gb_mes"] < 300 and por_eip == 300,         "en Traffic Volume va un tope de 300 GB por mes (si sale menos, se cobra menos)"
     mucho = cotizador.cotizar({"fuentes": [{"cantidad": 3000}], "origen": "otro_lugar", "pago": "por_hora"})
     assert mucho["enlace"]["vuelta_gb_mes"] > 300
-    assert {k: v for k, v, _ in _vpn(mucho)["campos"]}["Traffic Volume"] ==         f"{math.ceil(mucho['enlace']['vuelta_gb_mes'] / 2 - 1e-9)} GB", "si se estima más, lo estimado"
+    assert {k: v for k, v, _ in _vpn(mucho)["campos"]}["Traffic Volume"] ==         f"{math.ceil(mucho['enlace']['vuelta_gb_mes'] - 1e-9)} GB", "si se estima más, lo estimado"
     grande = cotizador.cotizar({"fuentes": [{"cantidad": 500}], "origen": "otro_lugar"})
     assert grande["enlace"]["mbit_pico"] > 10 and grande["enlace"]["modos"]["mensual"] == "trafico"
     assert _vpn(grande)["modo"] == "Pay-per-use"
@@ -578,3 +579,54 @@ def test_las_zonas_salen_de_la_criticidad():
     assert cotizador._por_zona(2, [5]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2}]
     assert cotizador._por_zona(3, [3, 4, 0]) == [{"az": "AZ1", "nodos": 3}, {"az": "AZ2", "nodos": 2},
                                                 {"az": "AZ3", "nodos": 2}]
+
+
+# ── Logstash ────────────────────────────────────────────────────────────────
+_MERCADO = {"cantidad": 50, "horario": "mercado", "retencion_dias": 30, "consulta_dias": 7}
+
+
+def _items(r, servicio=None):
+    return [it for it in r["calculadora"]["items"] if servicio is None or it["servicio"] == servicio]
+
+
+def test_sin_logstash_no_cambia_nada():
+    r = cotizador.cotizar({"fuentes": [_MERCADO]})
+    assert r["entrada"]["logstash"] == "no" and r["cluster"]["logstash"] is None
+    assert not any(it["descripcion"] in ("Logstash", "Crudos") for it in _items(r))
+    assert cotizador.valores()["opciones"]["ingesta"] == {k: v[0] for k, v in cotizador.INGESTA.items()}
+
+
+@pytest.mark.parametrize("criticidad, minimo", [("alta", 2), ("media", 2), ("prueba", 1)])
+def test_logstash_en_tiempo_real_aguanta_el_pico(criticidad, minimo):
+    """Otro cluster de CSS, con los mismos flavors: los vCPU que pide el pico con
+    el supuesto (1 MB/s y 2.000 eventos/s por vCPU), al menos 2 nodos salvo en una
+    prueba y 40 GB de disco fijos. En la calculadora va como otro Cloud Search Service."""
+    r = cotizador.cotizar({"fuentes": [_MERCADO], "criticidad": criticidad, "ingesta": "logstash"})
+    ls = r["cluster"]["logstash"]
+    pico = r["volumen"]["mb_s_pico"]
+    assert ls["vcpu_necesarios"] >= pico / cotizador.LOGSTASH_MB_S_POR_VCPU - 1e-9
+    assert ls["nodos"] >= minimo and ls["nodos"] * ls["vcpu"] >= ls["vcpu_necesarios"]
+    item = next(it for it in _items(r) if it["descripcion"] == "Logstash")
+    campos = {k: v for k, v, _ in item["campos"]}
+    assert item["servicio"] == "Cloud Search Service" and campos["Storage Capacity"] == "40 GB"
+    assert campos["Nodes"] == str(ls["nodos"]) and "tipo Logstash" in item["nota"]
+    assert r["enlace"]["tipo"] == "interno", "en tiempo real los logs llegan como siempre"
+    assert any("sin medir" in a for a in r["avisos"])
+
+
+def test_por_lotes_desde_obs_baja_el_pico_y_no_pide_vpn():
+    """Por lotes los datos llegan en minutos: Logstash y los nodos hot procesan el
+    promedio con un 25 % de margen en vez del pico, los agentes suben a OBS por
+    HTTPS (sin VPN) y los archivos crudos quedan una semana en OBS."""
+    directo = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar"})
+    real = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar", "ingesta": "logstash"})
+    lotes = cotizador.cotizar({"fuentes": [_MERCADO], "origen": "otro_lugar", "ingesta": "lotes"})
+    assert lotes["volumen"]["mb_s_pico"] == pytest.approx(directo["volumen"]["mb_s_pico"] * 1.25 / 3)
+    assert lotes["cluster"]["logstash"]["vcpu_necesarios"] < real["cluster"]["logstash"]["vcpu_necesarios"]
+    assert lotes["cluster"]["hot"]["escritura"] <= directo["cluster"]["hot"]["escritura"]
+    assert lotes["enlace"]["tipo"] == "obs" and lotes["enlace"]["usd"] == 0
+    assert not _items(lotes, "Virtual Private Network") and _items(directo, "Virtual Private Network")
+    crudos = next(it for it in _items(lotes) if it["descripcion"] == "Crudos")
+    assert {k: v for k, v, _ in crudos["campos"]}["Storage Space"] == "350 GB", "7 días de 50 GB"
+    assert any("no hace falta la VPN" in a for a in lotes["avisos"])
+    assert lotes["total_mes"] < real["total_mes"]
