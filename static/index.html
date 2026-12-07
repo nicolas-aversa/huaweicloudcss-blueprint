@@ -2980,6 +2980,7 @@
     .cot__campo dt { font-size: var(--fs-xs); color: var(--text-muted); }
     .cot__campo dd { margin: 3px 0 0; color: var(--text-primary); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
     .cot__nw { white-space: nowrap; }
+    .cot__item-nota { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .cot__region { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .cot__region b { font-weight: var(--fw-semi); color: var(--text-primary); }
     .cot__region-nota { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
@@ -8903,17 +8904,14 @@
     // Qué cargar en la calculadora de Huawei, ítem por ítem, con los campos en
     // inglés como los muestra ella. Va plegado: se abre al momento de cargarla.
     function _cotCalculadoraHTML(cal) {
-      const notas = [];
       const filas = cal.items.map(it => {
-        if (it.nota) notas.push(it.nota);
-        const marca = it.nota ? '*'.repeat(notas.length) : '';
         // Los campos vienen en el orden del formulario de la calculadora, uno por
         // renglón (el modo de pago y la duración también son campos).
         const que = (it.lineas && it.lineas[0] && it.lineas[0].que) || it.descripcion;
         const logo = _COT_LOGOS[it.servicio];
         return `<div class="cot__item"><div class="cot__item-cab">`
           + (logo ? `<img class="cot__item-logo" src="/static/servicios/${logo}.svg" alt="" width="22" height="22">` : '')
-          + `<span class="cot__item-nombre"><strong>${escapeHtml(it.servicio_n)}${marca}</strong>`
+          + `<span class="cot__item-nombre"><strong>${escapeHtml(it.servicio_n)}</strong>`
           + `<span class="cot__item-desc">${escapeHtml(que)}</span></span>`
           + `<span class="cot__item-usd">${_cotUsdC(it.usd)}</span></div>`
           // Dos columnas, la etiqueta arriba del valor, en el orden del formulario
@@ -8923,6 +8921,7 @@
           + `<dl class="cot__item-cfg">${it.campos.map(([k, val]) => `<div class="cot__campo"><dt>${escapeHtml(k)}</dt><dd>`
             + `${escapeHtml(val).replace(' · ', '<br>').replace(/(ess\.spec-[\w.]+)/g, '<span class="cot__nw">$1</span>')
               .replace(/ \((\d[^)]*)\)/g, ' <span class="cot__nw">($1)</span>')}</dd></div>`).join('')}</dl>`
+          + (it.nota ? `<p class="cot__item-nota">${escapeHtml(it.nota)}</p>` : '')
           + '</div>';
       }).join('');
       // La calculadora no distingue zonas (su único AZ es «General AZ»): se
@@ -8934,12 +8933,12 @@
       return `
         <details class="cot__cargar">
           <summary>Cómo cargarlo en la Calculadora de Huawei Cloud</summary>
-          <p class="cot__region">En todos los ítems: Region <b>${escapeHtml(cal.region)}</b> · AZ <b>General AZ</b></p>
+          <p class="cot__region">En todos los ítems: Region <b>${escapeHtml(cal.region)}</b> · AZ <b>General AZ</b>.
+            Lo que no figura queda como viene.</p>
           ${notaZonas ? `<p class="cot__region-nota">${notaZonas}</p>` : ''}
           <div class="cot__items">${filas}</div>
           <div class="cot__items-total"><span>Total · ${escapeHtml(cal.region)}, ${escapeHtml(cal.periodo)}</span>`
             + `<span class="cot__spacer"></span><span>${_cotUsdC(cal.total)}</span></div>
-          ${notas.map((n, k) => `<p class="cot__nota">${'*'.repeat(k + 1)} ${escapeHtml(n)}</p>`).join('')}
           ${(cal.notas || []).map(n => `<p class="cot__nota">${escapeHtml(n)}</p>`).join('')}
           <a class="btn btn-secondary btn-sm cot__abrir" href="${escapeHtml(cal.url)}" target="_blank" rel="noopener">Abrir la calculadora</a>
         </details>`;

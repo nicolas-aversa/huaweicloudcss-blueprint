@@ -51,10 +51,10 @@ PRECIOS: dict[str, Any] = {
     "obs_gb": 0.021,                # OBS Standard, una AZ, pago por uso
     "obs_tb_anio": 174.18,          # paquete anual de OBS, por TB (1.024 GB)
     "congelado_gb_hora": 0.00003209,
-    "ancho_banda_mbit": 8.016,      # acceso público del cluster
-    "vpn_gateway_mes": 209.0,       # VPN Enterprise Professional 1, pago mensual (calculadora)
+    "ancho_banda_mbit": 8.016,      # EIP por ancho de banda (acceso público del cluster, EIP de la VPN), por Mbit/s
+    "ancho_banda_mbit_hora": 0.0167,  # lo mismo con pago por uso (acceso público del cluster)
+    "vpn_gateway_mes": 209.0,       # VPN Enterprise Professional 1, pago mensual, 10 grupos (calculadora)
     "vpn_gateway_hora": 0.33,       # la misma, pago por uso
-    "eip_hora": 0.005,              # reserva de una EIP
     "trafico_salida_gb": 0.081,     # EIP por tráfico, hasta 10 TB por mes
     "meses_pago_anual": 10,
     "recargo_por_hora": 0.39,       # nodos con pago por uso, sobre el precio mensual
@@ -66,10 +66,10 @@ PRECIOS_CAMPOS: list[tuple[str, str, str, float, float]] = [
     ("obs_gb", "OBS Standard", "US$ por GB y mes", 0, 100),
     ("obs_tb_anio", "Paquete anual de OBS", "US$ por TB y año", 0, 100000),
     ("congelado_gb_hora", "Índices congelados", "US$ por GB y hora", 0, 1),
-    ("ancho_banda_mbit", "Acceso público", "US$ por Mbit/s y mes", 0, 10000),
+    ("ancho_banda_mbit", "Ancho de banda de una EIP", "US$ por Mbit/s y mes", 0, 10000),
+    ("ancho_banda_mbit_hora", "Ancho de banda de una EIP, pago por uso", "US$ por Mbit/s y hora", 0, 100),
     ("vpn_gateway_mes", "Gateway VPN, pago mensual", "US$ por mes", 0, 100000),
     ("vpn_gateway_hora", "Gateway VPN, pago por hora", "US$ por hora", 0, 1000),
-    ("eip_hora", "Reserva de una EIP", "US$ por hora", 0, 1000),
     ("trafico_salida_gb", "Tráfico que sale", "US$ por GB", 0, 100),
     ("meses_pago_anual", "Pago anual", "meses que cuesta un año", 1, 12),
     ("recargo_por_hora", "Recargo del pago por hora", "sobre el mensual (0,39 = 39 %)", 0, 5),
@@ -582,24 +582,58 @@ def _mes(e: dict, cluster: dict, gb_hot: float, gb_viejo: float) -> dict:
 
 
 def _enlace(e: dict, mb_s_pico: float, eventos_mes: float, log_gb_mes: float) -> dict:
+    """Lo que cuesta que lleguen los logs, en los tres modos de pago, armado como
+    lo arma la calculadora de Huawei Cloud (leída el 2026-12-07 en LA-Santiago).
+
+    - Internet: la IP pública del cluster, por Mbit/s. Va dentro del Cloud Search
+      Service («Public IP Address») y se paga como el cluster: el año, 10 meses;
+      por uso, por hora.
+    - VPN: el gateway y sus 2 EIP van en el mismo ítem. Con pago mensual las EIP
+      van por ancho de banda; por uso, por tráfico (solo lo que sale) y sin cargo
+      por hora. Con 10 Mbit/s o menos la entrada igual llega a 10 (regla de las
+      EIP de Huawei), así que con un pico chico alcanza con 1 Mbit/s; si no,
+      conviene el gateway por uso con las EIP por tráfico. Se elige el más barato.
+    """
     p = e["precios"]
     mbit = mb_s_pico * RED_SOBRE_LOG * 8 * (IPSEC if e["enlace"] == "vpn" else 1)
-    r: dict[str, Any] = {"tipo": e["enlace"], "mbit_pico": mbit, "usd": 0.0, "detalle": ""}
+    r: dict[str, Any] = {"tipo": e["enlace"], "mbit_pico": mbit, "usd": 0.0, "usd_anual": 0.0, "usd_por_hora": 0.0,
+                         "detalle": ""}
     if e["enlace"] == "publico":
         # Con margen para ponerse al día después de un corte, sin pasar el máximo.
         contratado = min(MAX_PUBLICO_MBIT, max(10, math.ceil(mbit * 1.5 / 10) * 10))
-        r.update(contratado_mbit=contratado, usd=contratado * p["ancho_banda_mbit"],
+        usd = contratado * p["ancho_banda_mbit"]
+        r.update(contratado_mbit=contratado, usd=usd, usd_anual=usd * p["meses_pago_anual"],
+                 usd_por_hora=contratado * p["ancho_banda_mbit_hora"] * HORAS_MES,
                  detalle=f"{contratado} Mbit/s de acceso público")
     elif e["enlace"] == "vpn":
-        # El gateway con pago mensual (el de la calculadora); por hora sale más caro.
+        ida_gb = log_gb_mes * RED_SOBRE_LOG * IPSEC
         vuelta_gb = eventos_mes * (RESPUESTA_CORTA_B if e["respuesta_corta"] else RESPUESTA_COMPLETA_B) * IPSEC / 1024 ** 3
-        eips = 2 * p["eip_hora"] * HORAS_MES
-        trafico = vuelta_gb * p["trafico_salida_gb"]
-        r.update(ida_gb_mes=log_gb_mes * RED_SOBRE_LOG * IPSEC, vuelta_gb_mes=vuelta_gb,
-                 gateway_mes=p["vpn_gateway_mes"], gateway_por_hora=p["vpn_gateway_hora"] * HORAS_MES,
-                 eips_usd=eips, trafico_usd=trafico, usd=p["vpn_gateway_mes"] + eips + trafico,
-                 detalle=f"gateway VPN Professional 1 (US$ {_miles(p['vpn_gateway_mes'])} por mes), sus 2 EIP y "
-                         f"{_miles(vuelta_gb)} GB de respuestas que salen del cluster")
+        vuelta_mbit = mbit * vuelta_gb / ida_gb if ida_gb else 0.0
+        eip_mbit = max(1, math.ceil(vuelta_mbit - 1e-9), math.ceil(mbit - 1e-9) if mbit > 10 else 0)
+
+        def trafico(meses: int) -> tuple[int, float]:
+            # La calculadora cobra «Traffic Volume» por cada una de las 2 EIP: va la
+            # mitad de lo que sale del cluster.
+            por_eip = max(1, math.ceil(vuelta_gb * meses / 2 - 1e-9))
+            return por_eip, 2 * por_eip * p["trafico_salida_gb"]
+
+        ancho_mes = p["vpn_gateway_mes"] + 2 * eip_mbit * p["ancho_banda_mbit"]
+        uso_mes = p["vpn_gateway_hora"] * HORAS_MES + trafico(1)[1]
+        uso_anio = p["vpn_gateway_hora"] * HORAS_MES * 12 + trafico(12)[1]
+        modos = {"mensual": "ancho" if ancho_mes <= uso_mes else "trafico",
+                 "anual": "ancho" if ancho_mes * p["meses_pago_anual"] <= uso_anio else "trafico",
+                 "por_hora": "trafico"}
+        r.update(ida_gb_mes=ida_gb, vuelta_gb_mes=vuelta_gb, vuelta_mbit_pico=vuelta_mbit, eip_mbit=eip_mbit,
+                 modos=modos, gateway_mes=p["vpn_gateway_mes"], gateway_hora=p["vpn_gateway_hora"],
+                 # Lo que va en «Traffic Volume» (por EIP) y lo que cuesta, en un mes y en un año.
+                 trafico_por_eip_gb={"mes": trafico(1)[0], "anio": trafico(12)[0]},
+                 trafico_usd={"mes": trafico(1)[1], "anio": trafico(12)[1]},
+                 usd=min(ancho_mes, uso_mes), usd_anual=min(ancho_mes * p["meses_pago_anual"], uso_anio),
+                 usd_por_hora=uso_mes,
+                 detalle=(f"gateway VPN Professional 1 con pago mensual y sus 2 EIP de {eip_mbit} Mbit/s"
+                          if modos["mensual"] == "ancho" else
+                          f"gateway VPN Professional 1 con pago por uso y sus 2 EIP por tráfico "
+                          f"({_miles(vuelta_gb)} GB de respuestas que salen del cluster)"))
     return r
 
 
@@ -639,7 +673,7 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     items: list[dict] = []
 
     def nodos(descripcion: str, clave: str, n: int, disco: str, disco_gb: int, precio_gb: float,
-              frio_gb: float = 0.0, usd_frio: float = 0.0) -> None:
+              frio_gb: float = 0.0, usd_frio: float = 0.0, ip_mbit: int = 0, usd_ip: float = 0.0) -> None:
         usd_nodos, usd_disco = n * p["flavors"][clave], n * disco_gb * precio_gb
         if anual:
             usd_nodos, usd_disco = usd_nodos * p["meses_pago_anual"], usd_disco * p["meses_pago_anual"]
@@ -654,14 +688,19 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
                                   usd_nodos],
                                  ["Node Storage Type", disco, 0.0],
                                  ["Storage Capacity", f"{disco_gb} GB", usd_disco]]
+                      # La IP pública del cluster va en el mismo ítem, como en la calculadora.
+                      + ([["Public IP Address", "Automatically assign", 0.0], ["Bandwidth", f"{ip_mbit} Mbit/s", usd_ip]]
+                         if ip_mbit else [["Public IP Address", "Do not use", 0.0]])
                       + ([["Enable storage and computing separation", "Enable", 0.0],
-                          ["Standard cold storage capacity", f"{round(frio_gb)} GB", usd_frio]] if frio_gb else [])
+                          ["Standard cold storage capacity", f"{round(frio_gb)} GB", usd_frio]] if frio_gb
+                         else [["Enable storage and computing separation", "Disable", 0.0]])
                       + [["Required Duration", duracion, 0.0]],
-                      "usd": usd_nodos + usd_disco + usd_frio,
+                      "usd": usd_nodos + usd_disco + usd_frio + usd_ip,
                       "lineas": [{"que": items_que(descripcion), "usd": usd_nodos + usd_disco,
                                   "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco"}]
                       + ([{"que": "Histórico congelado", "detalle": f"{_miles(frio_gb)} GB", "usd": usd_frio}]
-                         if frio_gb else [])})
+                         if frio_gb else [])
+                      + ([{"que": "Acceso público", "detalle": f"{ip_mbit} Mbit/s", "usd": usd_ip}] if ip_mbit else [])})
 
     # El cold storage va dentro del Cloud Search Service de los nodos hot, como en
     # la calculadora ("Enable storage and computing separation" → "Standard cold
@@ -675,8 +714,11 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     usd_frio = lleno["congelados"] * meses if frio_gb else 0.0
     if cluster["masters"]:
         nodos("Nodos Master", FLAVOR_MASTER, cluster["masters"], "High I/O", DISCO_CLIENTE_MASTER_GB, p["disco_high_gb"])
+    publico = enlace["tipo"] == "publico"
     nodos("Nodos Hot", hot["flavor"], hot["nodos"], tipo_disco, hot["disco_gb"],
-          p["disco_ultra_gb"] if tipo_disco == "Ultra-high I/O" else p["disco_high_gb"], frio_gb, usd_frio)
+          p["disco_ultra_gb"] if tipo_disco == "Ultra-high I/O" else p["disco_high_gb"], frio_gb, usd_frio,
+          enlace["contratado_mbit"] if publico else 0,
+          (enlace["usd_anual"] if anual else enlace["usd_por_hora"] if por_hora else enlace["usd"]) if publico else 0.0)
     if cluster["clientes"]:
         nodos("Nodos Client", FLAVOR_CLIENTE, cluster["clientes"], "Ultra-high I/O", DISCO_CLIENTE_MASTER_GB, p["disco_ultra_gb"])
     if cold:
@@ -700,33 +742,46 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
                                      ["Storage Duration", "1 month", 0.0]],
                           "usd": lleno["obs"]})
     if enlace["tipo"] == "vpn":
-        gateway = enlace["gateway_por_hora"] if por_hora else enlace["gateway_mes"] * meses
-        items.append({"servicio": "Virtual Private Network", "descripcion": "VPN", "modo": "Pay-per-use" if por_hora else "Monthly",
-                      "que": "VPN", "detalle": "gateway Professional 1",
-                      "cantidad": "730 hours" if por_hora else "12 months" if anual else "1 month",
-                      "campos": [["Billing Mode", modo_cal, 0.0], ["VPN Edition", "Enterprise", 0.0],
-                                 ["Mode", "Site-to-Cloud", 0.0], ["Network Type", "Public network", 0.0],
-                                 ["Specification", "Professional 1", gateway],
-                                 ["Required Duration", "730 hour" if por_hora else "1 year" if anual else "1 month", 0.0]],
-                      "usd": gateway})
-        trafico, eips = enlace["trafico_usd"] * meses, enlace["eips_usd"] * meses
-        items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP VPN", "modo": "Pay-per-use", "cantidad": por_uso,
-                      "que": "Tráfico de la VPN", "detalle": f"{_miles(enlace['vuelta_gb_mes'] * meses)} GB y 2 IP públicas",
-                      "campos": [["Billing Mode", "Pay-per-use", 0.0], ["Product Type", "Dedicated", 0.0],
-                                 ["Routing Type", "Dynamic BGP", 0.0], ["Billed By", "Traffic", 0.0],
-                                 ["Traffic", f"{round(enlace['vuelta_gb_mes'] * meses)} GB", trafico],
-                                 ["EIP Quantity", "2", eips], ["IP Required Duration", horas, 0.0]],
-                      "usd": trafico + eips})
-    elif enlace["tipo"] == "publico":
-        usd = enlace["usd"] * meses
-        items.append({"servicio": "Elastic IP", "descripcion": "Elastic IP acceso público", "modo": "Monthly",
-                      "que": "Acceso público", "detalle": f"{enlace['contratado_mbit']} Mbit/s",
-                      "cantidad": "12 months" if anual else "1 month",
-                      "campos": [["Billing Mode", "Yearly/Monthly", 0.0], ["Product Type", "Dedicated", 0.0],
-                                 ["Routing Type", "Dynamic BGP", 0.0], ["Billed By", "Bandwidth", 0.0],
-                                 ["Bandwidth", f"{enlace['contratado_mbit']} Mbit/s", usd], ["EIP Quantity", "1", 0.0],
-                                 ["Required Duration", "1 year" if anual else "1 month", 0.0]],
-                      "usd": usd})
+        # El gateway y sus 2 EIP en el mismo ítem, con todos los campos del
+        # formulario (leído en LA-Santiago el 2026-12-07).
+        tipo = enlace["modos"][pago]
+        if tipo == "ancho":
+            gateway = enlace["gateway_mes"] * (p["meses_pago_anual"] if anual else 1)
+            eip = enlace["eip_mbit"] * p["ancho_banda_mbit"] * (p["meses_pago_anual"] if anual else 1)
+            items.append({"servicio": "Virtual Private Network", "descripcion": "VPN", "modo": "Yearly" if anual else "Monthly",
+                          "cantidad": "1 year" if anual else "1 month",
+                          "campos": [["Billing Mode", "Yearly/Monthly", 0.0], ["VPN Edition", "Enterprise", 0.0],
+                                     ["Mode", "Site-to-Cloud", 0.0], ["Network Type", "Public network", 0.0],
+                                     ["Specification", "Professional 1", gateway],
+                                     ["Access via Non-fixed IP Addresses", "Off", 0.0],
+                                     ["VPN Connection Groups", "10", 0.0], ["Using Shared Bandwidth", "No", 0.0],
+                                     ["EIP 1 Bandwidth", f"{enlace['eip_mbit']} Mbit/s", eip],
+                                     ["EIP 2 Bandwidth", f"{enlace['eip_mbit']} Mbit/s", eip],
+                                     ["Required Duration", "1 year" if anual else "1 month", 0.0]],
+                          "usd": gateway + 2 * eip,
+                          "lineas": [{"que": "VPN", "detalle": "gateway Professional 1", "usd": gateway},
+                                     {"que": "IP públicas de la VPN", "detalle": f"2 de {enlace['eip_mbit']} Mbit/s",
+                                      "usd": 2 * eip}]})
+        else:
+            periodo = "anio" if anual else "mes"
+            horas_vpn = HORAS_MES * meses
+            gateway = enlace["gateway_hora"] * horas_vpn
+            por_eip, trafico = enlace["trafico_por_eip_gb"][periodo], enlace["trafico_usd"][periodo]
+            items.append({"servicio": "Virtual Private Network", "descripcion": "VPN", "modo": "Pay-per-use",
+                          "cantidad": f"{horas_vpn} hours",
+                          "campos": [["Billing Mode", "Pay-per-use", 0.0], ["VPN Edition", "Enterprise", 0.0],
+                                     ["Mode", "Site-to-Cloud", 0.0], ["Network Type", "Public network", 0.0],
+                                     ["Specification", "Professional 1", gateway],
+                                     ["VPN Connection Groups", "1", 0.0], ["Using Shared Bandwidth", "No", 0.0],
+                                     ["Billed By", "Traffic", 0.0], ["Traffic Volume", f"{por_eip} GB", trafico],
+                                     ["Required Duration", f"{horas_vpn} hour", 0.0]],
+                          "usd": gateway + trafico,
+                          # La calculadora cobra el tráfico por cada una de las 2 EIP.
+                          "nota": "Traffic Volume es por cada una de las 2 IP públicas: va la mitad de lo que sale del cluster.",
+                          "lineas": [{"que": "VPN", "detalle": "gateway Professional 1, pago por uso", "usd": gateway},
+                                     {"que": "Tráfico de la VPN",
+                                      "detalle": f"{_miles(enlace['vuelta_gb_mes'] * meses)} GB que salen del cluster",
+                                      "usd": trafico}]})
     # Numerados como en el export: «Cloud Search Service 1», «Elastic IP 2»...
     vistos: dict[str, int] = {}
     for it in items:
@@ -935,9 +990,9 @@ def cotizar(datos: dict) -> dict[str, Any]:
     obs_paquete = math.ceil(lleno["obs_gb"] / 1024 - 1e-9) * p["obs_tb_anio"] if lleno["obs_gb"] else 0.0
     anio_siguiente = total_mes * 12
     anio_siguiente_anual = (cluster["usd"] * p["meses_pago_anual"] + obs_paquete + lleno["congelados"] * 12
-                            + enlace["usd"] * 12)
+                            + enlace["usd_anual"])
     primer_anio += enlace["usd"] * 12
-    primer_anio_anual += enlace["usd"] * 12
+    primer_anio_anual += enlace["usd_anual"]
 
     # Shards: un índice por día y por fuente, de hasta 50 GB, en múltiplos de los nodos hot.
     fuentes = []
@@ -1048,9 +1103,8 @@ def cotizar(datos: dict) -> dict[str, Any]:
 
     gb_dia = sum(v["gb_dia"] for v in vols)
     eventos_dia = sum(v["eventos_dia"] for v in vols)
-    # Por hora, los nodos llevan el recargo y el gateway VPN se paga por hora (sale más que el mensual).
-    por_hora_mes = total_mes + nodos_mes * p["recargo_por_hora"] + (
-        enlace["gateway_por_hora"] - enlace["gateway_mes"] if enlace["tipo"] == "vpn" else 0)
+    # Por hora, los nodos llevan el recargo y el enlace se paga por uso.
+    por_hora_mes = total_mes + nodos_mes * p["recargo_por_hora"] + enlace["usd_por_hora"] - enlace["usd"]
     a_pagar = {"mensual": (total_mes, "por mes"), "anual": (anio_siguiente_anual, "por año"),
                "por_hora": (por_hora_mes, "por mes")}[e["pago"]]
     calculadora = _calculadora(e, cluster, lleno, enlace, tipo_disco)

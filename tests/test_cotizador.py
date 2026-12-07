@@ -4,6 +4,7 @@ para cualquier escenario (varias fuentes, hardware elegido, 3 AZ, precios de
 otra región) y la vista pinta lo que devuelve la API. Se prueba en node con el
 código real."""
 import json
+import math
 import pathlib
 import re
 import shutil
@@ -313,20 +314,69 @@ def test_la_calculadora_como_la_muestra_huawei():
     # En el orden y con los nombres del formulario de la calculadora (leído de
     # la calculadora pública el 2026-12-04), un valor por campo.
     assert [k for k, _, _ in hot["campos"]] == ["Billing Mode", "Nodes", "CPU Architecture", "Node Specifications",
-                                              "Node Storage Type", "Storage Capacity", "Enable storage and computing separation",
-                                              "Standard cold storage capacity", "Required Duration"]
+                                              "Node Storage Type", "Storage Capacity", "Public IP Address",
+                                              "Enable storage and computing separation", "Standard cold storage capacity",
+                                              "Required Duration"]
     campos = {k: v for k, v, _ in hot["campos"]}
     assert campos["Node Specifications"] == "Memory-optimized · ess.spec-16u128g (16 vCPUs, 128 GB)"
     assert (campos["Nodes"], campos["Storage Capacity"], campos["Billing Mode"], campos["Required Duration"]) == (
         "4", "4980 GB", "Yearly/Monthly", "1 month")
-    vpn = {k: (v, usd) for k, v, usd in items["VPN"]["campos"]}
-    assert vpn["Specification"] == ("Professional 1", 209.0), "el gateway con pago mensual, como en la calculadora"
-    assert {k: v for k, v, _ in items["Elastic IP VPN"]["campos"]}["EIP Quantity"] == "2"
+    assert campos["Public IP Address"] == "Do not use"
     obs = {k: v for k, v, _ in items["Respaldo"]["campos"]}
     assert obs["Storage Duration"] == "1 month", "OBS por uso va en meses, no en horas"
-    por_hora = cotizador.cotizar({"fuentes": [FIX_SIMPLE], "origen": "otro_lugar", "pago": "por_hora"})
-    vpn = next(it for it in por_hora["calculadora"]["items"] if it["descripcion"] == "VPN")
-    assert (vpn["modo"], vpn["usd"]) == ("Pay-per-use", pytest.approx(0.33 * 730))
+
+
+def _vpn(r):
+    return next(it for it in r["calculadora"]["items"] if it["servicio"] == "Virtual Private Network")
+
+
+def test_la_vpn_va_en_un_solo_item_con_todos_sus_campos():
+    """En la calculadora (LA-Santiago, leída el 2026-12-07) el gateway y sus 2 EIP
+    van en el mismo ítem de VPN, no en un Elastic IP aparte. Con pago mensual las
+    EIP van por ancho de banda (US$ 8,016 por Mbit/s; 1+1 Mbit/s dan US$ 225,02
+    con el gateway); por uso, por tráfico: US$ 0,33 por hora más 0,162 por GB de
+    «Traffic Volume», que es por EIP (0,081 × 2) y sin cargo por hora de las IP."""
+    chico = cotizador.cotizar({"fuentes": [{"cantidad": 1}], "origen": "otro_lugar"})
+    vpn = _vpn(chico)
+    assert not any(it["servicio"] == "Elastic IP" for it in chico["calculadora"]["items"])
+    assert [k for k, _, _ in vpn["campos"]] == [
+        "Billing Mode", "VPN Edition", "Mode", "Network Type", "Specification", "Access via Non-fixed IP Addresses",
+        "VPN Connection Groups", "Using Shared Bandwidth", "EIP 1 Bandwidth", "EIP 2 Bandwidth", "Required Duration"]
+    campos = {k: v for k, v, _ in vpn["campos"]}
+    assert (campos["Billing Mode"], campos["EIP 1 Bandwidth"], campos["VPN Connection Groups"]) == (
+        "Yearly/Monthly", "1 Mbit/s", "10")
+    assert vpn["usd"] == pytest.approx(225.03, abs=0.01), "con pico chico alcanza 1 Mbit/s (la entrada llega a 10)"
+    anual = _vpn(cotizador.cotizar({"fuentes": [{"cantidad": 1}], "origen": "otro_lugar", "pago": "anual"}))
+    assert anual["usd"] == pytest.approx(2250.3, abs=0.1), "el año, 10 meses (calculadora: 2.250,32)"
+
+    # Por uso, o con un pico que no entra en 10 Mbit/s: el gateway por uso y las EIP por tráfico.
+    por_hora = cotizador.cotizar({"fuentes": [{"cantidad": 1}], "origen": "otro_lugar", "pago": "por_hora"})
+    vpn = _vpn(por_hora)
+    assert [k for k, _, _ in vpn["campos"]] == [
+        "Billing Mode", "VPN Edition", "Mode", "Network Type", "Specification", "VPN Connection Groups",
+        "Using Shared Bandwidth", "Billed By", "Traffic Volume", "Required Duration"]
+    campos = {k: v for k, v, _ in vpn["campos"]}
+    assert (campos["Billing Mode"], campos["Billed By"], campos["Required Duration"]) == ("Pay-per-use", "Traffic", "730 hour")
+    por_eip = int(campos["Traffic Volume"].split()[0])
+    assert vpn["usd"] == pytest.approx(0.33 * 730 + 2 * por_eip * 0.081)
+    assert por_eip == max(1, math.ceil(por_hora["enlace"]["vuelta_gb_mes"] / 2 - 1e-9)), "la mitad: es por cada EIP"
+    grande = cotizador.cotizar({"fuentes": [{"cantidad": 500}], "origen": "otro_lugar"})
+    assert grande["enlace"]["mbit_pico"] > 10 and grande["enlace"]["modos"]["mensual"] == "trafico"
+    assert _vpn(grande)["modo"] == "Pay-per-use"
+
+
+def test_la_ip_publica_va_en_el_cluster():
+    """El acceso público por internet es el «Public IP Address» del Cloud Search
+    Service: US$ 8,016 por Mbit/s y mes, el año 10 meses y por uso US$ 0,0167 por
+    Mbit/s y hora (calculadora, LA-Santiago, 2026-12-07)."""
+    for pago, usd in (("mensual", 8.016), ("anual", 80.16), ("por_hora", 0.0167 * 730)):
+        r = cotizador.cotizar({"fuentes": [{"cantidad": 50}], "origen": "internet", "pago": pago})
+        items = r["calculadora"]["items"]
+        assert [it["servicio"] for it in items] == ["Cloud Search Service", "Object Storage Service"]
+        campos = {k: (v, u) for k, v, u in items[0]["campos"]}
+        mbit = r["enlace"]["contratado_mbit"]
+        assert campos["Public IP Address"][0] == "Automatically assign"
+        assert campos["Bandwidth"] == (f"{mbit} Mbit/s", pytest.approx(mbit * usd))
 
 
 # ── La API ──────────────────────────────────────────────────────────────────
@@ -445,8 +495,10 @@ def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
     assert filas == [("Nodos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Histórico congelado", "1.530 GB"),
                      ("Respaldo en OBS", "1.995 GB")]
     assert sum(ln["usd"] for ln in r["calculadora"]["lineas"]) == pytest.approx(r["calculadora"]["total"])
-    vpn = cotizador.cotizar({"gb_por_dia": 30, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
+    vpn = cotizador.cotizar({"gb_por_dia": 500, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
     assert {"VPN", "Tráfico de la VPN"} <= {ln["que"] for ln in vpn["calculadora"]["lineas"]}
+    chica = cotizador.cotizar({"gb_por_dia": 1, "enlace": "vpn", "retencion_dias": 7, "dias_hot": 7})
+    assert {"VPN", "IP públicas de la VPN"} <= {ln["que"] for ln in chica["calculadora"]["lineas"]}
 
 
 def test_el_cold_storage_va_en_el_cluster_como_en_la_calculadora():
