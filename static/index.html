@@ -2888,6 +2888,12 @@
     .cot__grilla--servicio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cot__campo { display: block; margin-bottom: 12px; min-width: 0; }
     .cot__campo--2 { grid-column: span 2; }
+    .cot__campo--4 { grid-column: span 4; }
+    /* El histórico, debajo de «Retención» y «Acceso inmediato». */
+    .cot__campo--fin { grid-column: 5 / span 2; }
+    /* Con varias fuentes, lo que vale para todas va debajo de sus recuadros. */
+    .cot__fuentes:not(.cot__fuentes--una) ~ .cot__comunes { margin-top: 14px; }
+    .cot__campo .form-select:disabled { background: var(--bg-tertiary); color: var(--text-secondary); cursor: not-allowed; opacity: 1; }
     .cot__campo[hidden] { display: none; }
     .cot__campo > span {
       display: block; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-secondary); margin-bottom: var(--sp-1);
@@ -2908,7 +2914,7 @@
     .cot__fuentes--una .cot__fuente-cab { display: none; }
     @media (max-width: 760px) {
       .cot__grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .cot__grilla .cot__campo--2 { grid-column: 1 / -1; }
+      .cot__grilla .cot__campo--2, .cot__grilla .cot__campo--4, .cot__grilla .cot__campo--fin { grid-column: 1 / -1; }
       .cot__grilla--servicio { grid-template-columns: minmax(0, 1fr); }
     }
     .cot__quitar {
@@ -3338,7 +3344,7 @@
                   <span class="settings-card__tile"><svg class="icon"><use href="#ic-file"/></svg></span>
                   <div>
                     <div class="settings-card__title">Logs</div>
-                    <div class="settings-card__hint">Cuánto mandan, cuándo llegan y cuánto tiempo se guardan. Una fuente por sistema.</div>
+                    <div class="settings-card__hint">Cuánto mandan, cuándo llegan, desde dónde y cuánto tiempo se guardan. Una fuente por sistema.</div>
                   </div>
                   <span class="cot__spacer"></span>
                   <button type="button" class="btn btn-secondary btn-sm" id="cot-mas-fuente"><svg class="icon"><use href="#ic-plus"/></svg> Otra fuente</button>
@@ -3369,21 +3375,28 @@
                     </div>
                   </div>
                 </template>
+                <!-- Lo que vale para todas las fuentes y habla de los logs: desde
+                     dónde llegan y adónde va lo que pasó el acceso inmediato. El
+                     histórico queda debajo de «Retención» y «Acceso inmediato»,
+                     que es lo que decide. Estaban en «Servicio», mezclados con la
+                     criticidad y el pago. -->
+                <div class="cot__grilla cot__comunes">
+                  <label class="cot__campo cot__campo--4"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
+                  <label class="cot__campo cot__campo--fin" data-si-viejo title="Adónde va lo que pasó el acceso inmediato, hasta cumplir la retención"><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
+                </div>
               </section>
               <section class="settings-card">
                 <div class="settings-card__head">
                   <span class="settings-card__tile"><svg class="icon"><use href="#ic-shield"/></svg></span>
                   <div>
                     <div class="settings-card__title">Servicio</div>
-                    <div class="settings-card__hint">Qué tan crítico es, desde dónde llegan los logs y cómo se va a pagar.</div>
+                    <div class="settings-card__hint">Qué tan crítico es y cómo se va a pagar. Una prueba de concepto va con pago por uso.</div>
                   </div>
                 </div>
                 <!-- Los ajustes técnicos y los precios editables se sacaron (2026-12-04):
                      el SA completa el formulario y nada más. La API los sigue aceptando. -->
                 <div class="cot__grilla cot__grilla--servicio">
                   <label class="cot__campo"><span>Criticidad</span><select class="form-select" name="criticidad" data-opciones="criticidad"></select></label>
-                  <label class="cot__campo"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
-                  <label class="cot__campo" data-si-viejo><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
                   <label class="cot__campo"><span>Pago</span><select class="form-select" name="pago" data-opciones="pago"></select></label>
                 </div>
               </section>
@@ -8839,6 +8852,7 @@
       const v = _cotValores || {};
       form.querySelectorAll('select[name][data-opciones]').forEach(sel => _cotOpciones(sel, v.opciones?.[sel.dataset.opciones]));
       Object.entries(v.simple || {}).forEach(([k, val]) => { const el = form.elements[k]; if (el) el.value = String(val); });
+      if (form.elements.pago) { form.elements.pago.disabled = false; delete form.elements.pago.dataset.antes; }
       const lista = document.getElementById('cot-fuentes');
       if (lista) lista.innerHTML = '';
       agregarFuente();
@@ -8890,7 +8904,16 @@
         card.querySelectorAll('[data-si-unidad]').forEach(c => { c.hidden = !enEventos; });
         d.fuentes.push(f);
       });
-      // El servicio: cuatro preguntas con opciones (criticidad, origen, histórico, pago).
+      // Una prueba de concepto se cotiza por uso (el servidor lo fuerza): el pago
+      // se ve fijo y, al salir de la prueba, vuelve el que estaba.
+      const pago = form.elements.pago, poc = form.elements.criticidad?.value === 'prueba';
+      if (pago && pago.disabled !== poc) {
+        if (poc) { pago.dataset.antes = pago.value; pago.value = 'por_hora'; }
+        else { pago.value = pago.dataset.antes || 'mensual'; delete pago.dataset.antes; }
+        pago.disabled = poc;
+        pago.title = poc ? 'Una prueba de concepto se cotiza con pago por uso' : '';
+      }
+      // Las preguntas con opciones (origen, histórico, criticidad, pago).
       for (const el of form.elements) {
         if (el.name && el.value !== '') d[el.name] = el.value;
       }
@@ -8985,7 +9008,7 @@
     // El ícono de cada renglón, como los de Actividad: del renglón por su nombre;
     // si aparece uno nuevo, una caja.
     const _COT_ICONOS = { 'Nodos hot': 'infra', 'Nodos cold': 'infra', 'Nodos client': 'infra', 'Masters': 'layers',
-                          'Histórico congelado': 'database', 'Acceso público': 'cloud', 'Respaldo en OBS': 'cloud',
+                          'Índices congelados en OBS': 'database', 'Acceso público': 'cloud', 'Respaldo en OBS': 'cloud',
                           'VPN': 'shield', 'Tráfico de la VPN': 'activity' };
 
     // Una sola tarjeta: el total, en qué se va (un renglón por ítem, en

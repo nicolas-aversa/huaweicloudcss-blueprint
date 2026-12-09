@@ -258,6 +258,24 @@ def test_la_criticidad_decide_zonas_copias_y_respaldo(criticidad, azs, replicas,
     assert (e["azs"], e["replicas"], e["respaldo"]) == (azs, replicas, respaldo)
 
 
+@pytest.mark.parametrize("pago", [None, "mensual", "anual", "por_hora"])
+def test_la_prueba_de_concepto_va_por_uso(pago):
+    """Una prueba de concepto dura semanas y se apaga: se cotiza por uso, se
+    elija lo que se elija. Lo demás respeta el pago elegido."""
+    extra = {"pago": pago} if pago else {}
+    poc = cotizador.cotizar({"fuentes": [{"cantidad": 10}], "criticidad": "prueba", **extra})
+    assert poc["entrada"]["pago"] == "por_hora" and poc["a_pagar"]["texto"] == "Pago por uso"
+    assert {it["modo"] for it in poc["calculadora"]["items"] if it["servicio"] == "Cloud Search Service"} == {"Pay-per-use"}
+    prod = cotizador.cotizar({"fuentes": [{"cantidad": 10}], "criticidad": "media", **extra})
+    assert prod["entrada"]["pago"] == (pago or "mensual")
+
+
+def test_lo_viejo_dice_lo_que_se_carga():
+    """El histórico se elige por lo que se cotiza, no por «consulta lenta/rápida»."""
+    assert {k: v[0] for k, v in cotizador.LO_VIEJO.items()} == {"rapido": "Nodos cold", "lento": "Índices congelados en OBS"}
+    assert cotizador.SIMPLE["viejo"] == "lento"
+
+
 def test_lo_tecnico_gana_y_queda_dicho():
     r = cotizador.cotizar({"fuentes": [{"cantidad": 10}], "criticidad": "prueba", "replicas": 1})
     assert r["entrada"]["replicas"] == 1 and r["entrada"]["azs"] == 1
@@ -483,7 +501,7 @@ def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
     campos en inglés quedan para cargar la calculadora."""
     r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
     filas = [(ln["que"], ln["detalle"]) for ln in r["calculadora"]["lineas"]]
-    assert filas == [("Nodos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Histórico congelado", "1.530 GB"),
+    assert filas == [("Nodos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Índices congelados en OBS", "1.530 GB"),
                      ("Respaldo en OBS", "1.995 GB")]
     assert sum(ln["usd"] for ln in r["calculadora"]["lineas"]) == pytest.approx(r["calculadora"]["total"])
     for gb in (1, 500):  # la VPN va siempre por tráfico, sea chica o grande

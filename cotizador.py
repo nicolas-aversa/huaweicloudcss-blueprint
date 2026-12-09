@@ -202,9 +202,11 @@ CRITICIDAD: dict[str, tuple[str, int, int, bool]] = {
     "media": ("Producción: tolera la caída de un servidor", 1, 1, True),
     "prueba": ("Prueba de concepto", 1, 0, False),
 }
+# Con el nombre de lo que se carga: «consulta lenta / rápida» no decía qué se
+# cotizaba (2026-12-09).
 LO_VIEJO: dict[str, tuple[str, str]] = {
-    "lento": ("Consulta lenta, más barato", "congelados"),
-    "rapido": ("Consulta rápida", "cold"),
+    "rapido": ("Nodos cold", "cold"),
+    "lento": ("Índices congelados en OBS", "congelados"),
 }
 ORIGEN: dict[str, tuple[str, str]] = {
     "misma_region": ("Misma región de Huawei Cloud", "interno"),
@@ -327,6 +329,9 @@ def _simple(datos: dict) -> tuple[dict, dict]:
     for k, v in derivados.items():
         if k not in tecnicos:
             t[k] = v
+    # Una prueba de concepto se cotiza por uso: dura semanas y se apaga al terminar.
+    if criticidad == "prueba":
+        t["pago"] = "por_hora"
     comos: list = []
     lista = datos.get("fuentes")
     if isinstance(lista, list):
@@ -686,7 +691,7 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
                       "usd": usd_nodos + usd_disco + usd_frio + usd_ip,
                       "lineas": [{"que": items_que(descripcion), "usd": usd_nodos + usd_disco,
                                   "detalle": f"{n} × {vcpu} vCPU · {ram} GB · {_miles(disco_gb)} GB de disco"}]
-                      + ([{"que": "Histórico congelado", "detalle": f"{_miles(frio_gb)} GB", "usd": usd_frio}]
+                      + ([{"que": "Índices congelados en OBS", "detalle": f"{_miles(frio_gb)} GB", "usd": usd_frio}]
                          if frio_gb else [])
                       + ([{"que": "Acceso público", "detalle": f"{ip_mbit} Mbit/s", "usd": usd_ip}] if ip_mbit else [])})
 
