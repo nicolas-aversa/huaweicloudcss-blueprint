@@ -162,9 +162,9 @@ _CAMPOS: dict[str, tuple[str, float, float, bool]] = {
     "azs": ("AZ", 1, 3, True),
     "crecimiento": ("Crecimiento del índice sobre el log", 0.3, 5, False),
     "mb_s_por_vcpu": ("MB/s de escritura por vCPU", 0.1, 10, False),
-    "nodos_hot": ("Nodos hot", 0, MAX_NODOS, True),
+    "nodos_hot": ("Nodos de datos hot", 0, MAX_NODOS, True),
     "disco_hot_gb": ("Disco por nodo hot (GB)", 0, max(v[3] for v in FLAVORS.values()), True),
-    "nodos_cold": ("Nodos cold", 0, MAX_COLD, True),
+    "nodos_cold": ("Nodos de datos cold", 0, MAX_COLD, True),
 }
 _OPCIONES: dict[str, tuple[str, tuple[str, ...]]] = {
     "resto": ("Pasados los días en hot, va a", ("congelados", "cold")),
@@ -202,11 +202,11 @@ CRITICIDAD: dict[str, tuple[str, int, int, bool]] = {
     "media": ("Producción: tolera la caída de un servidor", 1, 1, True),
     "prueba": ("Prueba de concepto", 1, 0, False),
 }
-# Con el nombre de lo que se carga: «consulta lenta / rápida» no decía qué se
-# cotizaba (2026-12-09).
+# Con el nombre de lo que se carga («consulta lenta / rápida» sola no decía qué
+# se cotizaba) y, corto, cuál responde más rápido y cuál sale menos (2026-12-09).
 LO_VIEJO: dict[str, tuple[str, str]] = {
-    "rapido": ("Nodos cold", "cold"),
-    "lento": ("Índices congelados en OBS", "congelados"),
+    "rapido": ("Nodos de datos cold: consulta rápida, más caro", "cold"),
+    "lento": ("Índices congelados en OBS: consulta lenta, más barato", "congelados"),
 }
 ORIGEN: dict[str, tuple[str, str]] = {
     "misma_region": ("Misma región de Huawei Cloud", "interno"),
@@ -699,7 +699,7 @@ def _calculadora(e: dict, cluster: dict, lleno: dict, enlace: dict, tipo_disco: 
     # la calculadora ("Enable storage and computing separation" → "Standard cold
     # storage capacity"), no como otro Cloud Search Service: eso sería otro cluster.
     def items_que(descripcion: str) -> str:
-        return {"Nodos Hot": "Nodos hot", "Nodos Cold": "Nodos cold", "Nodos Master": "Masters",
+        return {"Nodos Hot": "Nodos de datos hot", "Nodos Cold": "Nodos de datos cold", "Nodos Master": "Masters",
                 "Nodos Client": "Nodos client"}.get(descripcion, descripcion)
 
     hot, cold = cluster["hot"], cluster["cold"]
@@ -861,7 +861,7 @@ def _explicacion(e: dict, vols: list[dict], cluster: dict, enlace: dict, hay_res
             lineas.append(f"Lo más viejo, hasta {retencion}, pasa a un almacenamiento de bajo costo (índices congelados): se "
                           "sigue consultando, pero cada búsqueda tarda de segundos a minutos.")
         else:
-            lineas.append(f"Lo más viejo, hasta {retencion}, pasa a {cold['nodos']} servidores más baratos (nodos cold), "
+            lineas.append(f"Lo más viejo, hasta {retencion}, pasa a {cold['nodos']} servidores más baratos (nodos de datos cold), "
                           "con discos de menor costo, y se sigue consultando rápido.")
     if e["replicas"] == 0:
         lineas.append("Cada dato se guarda una sola vez: si se cae un servidor, sus datos no se consultan hasta que vuelve. "
@@ -940,7 +940,7 @@ def cotizar(datos: dict) -> dict[str, Any]:
     costos = [
         {"concepto": "Nodos de datos hot", "detalle": f"{hot['nodos']} de {hot['vcpu']} vCPU y {hot['ram']} GB",
          "usd": hot["usd_nodos"]},
-        {"concepto": "Disco de los nodos hot", "detalle": f"{hot['nodos']} × {_miles(hot['disco_gb'])} GB {tipo_disco}",
+        {"concepto": "Disco de los nodos de datos hot", "detalle": f"{hot['nodos']} × {_miles(hot['disco_gb'])} GB {tipo_disco}",
          "usd": hot["usd_disco"]},
     ]
     if cold:
@@ -997,21 +997,21 @@ def cotizar(datos: dict) -> dict[str, Any]:
     if uso_pico > 0.8:
         avisos.append(f"El pico usaría cerca del {_pct(uso_pico)} de la escritura medida: sumá nodos o hacé una prueba de carga.")
     elif hot["nodos"] < hot["escritura"]:
-        avisos.append(f"La fórmula de Huawei pide {hot['escritura']} nodos hot para el pico; hay {hot['nodos']}.")
+        avisos.append(f"La fórmula de Huawei pide {hot['escritura']} nodos de datos hot para el pico; hay {hot['nodos']}.")
     if hot["disco_necesario_gb"] > hot["disco_gb"] + 0.5:
-        avisos.append(f"El disco no entra: hacen falta unos {_miles(hot['disco_necesario_gb'])} GB por nodo hot y hay "
+        avisos.append(f"El disco no entra: hacen falta unos {_miles(hot['disco_necesario_gb'])} GB por nodo de datos hot y hay "
                       f"{_miles(hot['disco_gb'])}.")
     if datos_por_nodo > hot.get("datos_max_gb", GB_POR_NODO_GUIA) + 0.5:
-        avisos.append(f"Cada nodo hot guardaría {_miles(datos_por_nodo)} GB y Huawei sugiere hasta "
+        avisos.append(f"Cada nodo de datos hot guardaría {_miles(datos_por_nodo)} GB y Huawei sugiere hasta "
                       f"{_miles(hot.get('datos_max_gb', GB_POR_NODO_GUIA))} con {hot['ram']} GB de memoria: "
                       "confirmalo con Huawei.")
     if e["nodos_hot"] and e["nodos_hot"] < minimo_hot(e):
-        avisos.append(f"Se recomiendan al menos {minimo_hot(e)} nodos hot.")
+        avisos.append(f"Se recomiendan al menos {minimo_hot(e)} nodos de datos hot.")
     for k, tipo in (("nodos_hot", "hot"), ("nodos_cold", "cold")):
         if e[k] and e[k] % azs:
             avisos.append(f"Con {azs} AZ, conviene que los nodos {tipo} sean múltiplo de {azs}.")
     if cold and cold["disco_necesario_gb"] > cold["disco_gb"] + 0.5:
-        avisos.append(f"El histórico no entra: hacen falta unos {_miles(cold['disco_necesario_gb'])} GB por nodo cold y el "
+        avisos.append(f"El histórico no entra: hacen falta unos {_miles(cold['disco_necesario_gb'])} GB por nodo de datos cold y el "
                       f"flavor admite {_miles(cold['disco_gb'])}.")
     if e["disco_hot"] == "high":
         consejos.append("Lo medido fue con disco Ultra-high I/O: con High I/O, validá la escritura.")
@@ -1033,7 +1033,7 @@ def cotizar(datos: dict) -> dict[str, Any]:
     if datos_nodos > 32 and not cluster["masters"]:
         avisos.append("Más de 32 nodos de datos exige masters dedicados.")
 
-    resumen = (f"{hot['nodos']} nodos hot de {hot['vcpu']} vCPU y {hot['ram']} GB con {_gb(hot['disco_gb'])} cada uno"
+    resumen = (f"{hot['nodos']} nodos de datos hot de {hot['vcpu']} vCPU y {hot['ram']} GB con {_gb(hot['disco_gb'])} cada uno"
                + (f", {cold['nodos']} cold de {cold['vcpu']} vCPU con {_gb(cold['disco_gb'])}" if cold else "")
                + (f", {cluster['clientes']} client" if cluster["clientes"] else "")
                + (f" y {cluster['masters']} masters" if cluster["masters"] else "")
@@ -1053,13 +1053,13 @@ def cotizar(datos: dict) -> dict[str, Any]:
          "disponibilidad."),
         ("Nodos client y masters", "Client: ninguno con menos de 5 nodos de datos, 2 entre 5 y 9 y uno cada 5 desde 10, con al "
          "menos uno por AZ. Masters dedicados: 3 con más de 10 nodos y 5 desde 50 (reglas de Huawei)."),
-        ("Nodos cold", "Al menos los que piden las AZ, hasta 32, sin réplica y con disco High I/O; se pueden sumar después de "
+        ("Nodos de datos cold", "Al menos los que piden las AZ, hasta 32, sin réplica y con disco High I/O; se pueden sumar después de "
          "crear el cluster. En automático se elige el tamaño más barato."),
         ("Índices congelados", "Los datos pasan a OBS y se consultan sin restaurar, de segundos a minutos por consulta; el disco "
          "local se libera solo (medido: en menos de 40 minutos)."),
         ("Respaldo en OBS", "Un snapshot de todo lo guardado, en un bucket Standard (la consola de CSS no acepta otra clase). "
          "Restaurar anduvo a 41 MB/s por nodo."),
-        ("Shards de hasta 50 GB", "Un índice por día y por fuente, con los shards en múltiplos de los nodos hot (recomendación "
+        ("Shards de hasta 50 GB", "Un índice por día y por fuente, con los shards en múltiplos de los nodos de datos hot (recomendación "
          "de Huawei)."),
         ("Días con log", "Los días por semana de cada fuente: con 5, en 30 días calendario hay 22 con log."),
         ("Pago anual y por hora", f"El año cuesta {_dec(p['meses_pago_anual'])} meses, en nodos y en disco. Por hora, los nodos "

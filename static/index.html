@@ -2884,13 +2884,18 @@
     .cot .settings-card__head .btn { flex: none; }
     .cot__spacer { flex: 1; }
     /* Los campos, con la letra y el tamaño de los de Configuración. */
-    .cot__grilla { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 14px; }
+    /* Seis columnas: volumen (2), cuándo llegan (2), retención y acceso
+       inmediato. Las dos primeras, algo más anchas para que «Origen de los
+       logs», debajo del volumen, muestre «Otra región, nube o datacenter (VPN)»
+       entero; las dos últimas solo llevan «30 días» o «Último día». */
+    .cot__grilla {
+      display: grid; gap: 0 14px;
+      grid-template-columns: repeat(2, minmax(0, 1.1fr)) repeat(2, minmax(0, 1fr)) repeat(2, minmax(0, .9fr));
+    }
     .cot__grilla--servicio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cot__campo { display: block; margin-bottom: 12px; min-width: 0; }
     .cot__campo--2 { grid-column: span 2; }
     .cot__campo--4 { grid-column: span 4; }
-    /* El histórico, debajo de «Retención» y «Acceso inmediato». */
-    .cot__campo--fin { grid-column: 5 / span 2; }
     /* Con varias fuentes, lo que vale para todas va debajo de sus recuadros. */
     .cot__fuentes:not(.cot__fuentes--una) ~ .cot__comunes { margin-top: 14px; }
     .cot__campo .form-select:disabled { background: var(--bg-tertiary); color: var(--text-secondary); cursor: not-allowed; opacity: 1; }
@@ -2914,7 +2919,7 @@
     .cot__fuentes--una .cot__fuente-cab { display: none; }
     @media (max-width: 760px) {
       .cot__grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .cot__grilla .cot__campo--2, .cot__grilla .cot__campo--4, .cot__grilla .cot__campo--fin { grid-column: 1 / -1; }
+      .cot__grilla .cot__campo--2, .cot__grilla .cot__campo--4 { grid-column: 1 / -1; }
       .cot__grilla--servicio { grid-template-columns: minmax(0, 1fr); }
     }
     .cot__quitar {
@@ -3376,13 +3381,13 @@
                   </div>
                 </template>
                 <!-- Lo que vale para todas las fuentes y habla de los logs: desde
-                     dónde llegan y adónde va lo que pasó el acceso inmediato. El
-                     histórico queda debajo de «Retención» y «Acceso inmediato»,
-                     que es lo que decide. Estaban en «Servicio», mezclados con la
-                     criticidad y el pago. -->
+                     dónde llegan y adónde va lo que pasó el acceso inmediato.
+                     Estaban en «Servicio», mezclados con la criticidad y el pago.
+                     El histórico va a lo ancho: sus opciones dicen cuál es más
+                     rápido y cuál más barato, y en una columna se cortaban. -->
                 <div class="cot__grilla cot__comunes">
-                  <label class="cot__campo cot__campo--4"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
-                  <label class="cot__campo cot__campo--fin" data-si-viejo title="Adónde va lo que pasó el acceso inmediato, hasta cumplir la retención"><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
+                  <label class="cot__campo cot__campo--2"><span>Origen de los logs</span><select class="form-select" name="origen" data-opciones="origen"></select></label>
+                  <label class="cot__campo cot__campo--4" data-si-viejo title="Adónde va lo que pasó el acceso inmediato, hasta cumplir la retención"><span>Histórico</span><select class="form-select" name="viejo" data-opciones="viejo"></select></label>
                 </div>
               </section>
               <section class="settings-card">
@@ -9007,7 +9012,7 @@
 
     // El ícono de cada renglón, como los de Actividad: del renglón por su nombre;
     // si aparece uno nuevo, una caja.
-    const _COT_ICONOS = { 'Nodos hot': 'infra', 'Nodos cold': 'infra', 'Nodos client': 'infra', 'Masters': 'layers',
+    const _COT_ICONOS = { 'Nodos de datos hot': 'infra', 'Nodos de datos cold': 'infra', 'Nodos client': 'infra', 'Masters': 'layers',
                           'Índices congelados en OBS': 'database', 'Acceso público': 'cloud', 'Respaldo en OBS': 'cloud',
                           'VPN': 'shield', 'Tráfico de la VPN': 'activity' };
 

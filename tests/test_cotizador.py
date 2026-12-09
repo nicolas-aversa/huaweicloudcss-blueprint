@@ -192,7 +192,7 @@ def test_nodos_que_no_son_multiplo_de_las_az_avisan():
 def test_disco_high_y_masters_siempre():
     r = cotizador.cotizar({"gb_por_dia": 10, "disco_hot": "high", "masters": "siempre"})
     assert r["cluster"]["masters"] == 3
-    assert any(c["detalle"].endswith("High I/O") for c in r["costos"] if c["concepto"] == "Disco de los nodos hot")
+    assert any(c["detalle"].endswith("High I/O") for c in r["costos"] if c["concepto"] == "Disco de los nodos de datos hot")
     assert any("Ultra-high I/O" in a for a in r["consejos"])
 
 
@@ -271,8 +271,10 @@ def test_la_prueba_de_concepto_va_por_uso(pago):
 
 
 def test_lo_viejo_dice_lo_que_se_carga():
-    """El histórico se elige por lo que se cotiza, no por «consulta lenta/rápida»."""
-    assert {k: v[0] for k, v in cotizador.LO_VIEJO.items()} == {"rapido": "Nodos cold", "lento": "Índices congelados en OBS"}
+    """El histórico se elige por lo que se cotiza, y dice corto cuál es más rápido."""
+    assert {k: v[0] for k, v in cotizador.LO_VIEJO.items()} == {
+        "rapido": "Nodos de datos cold: consulta rápida, más caro",
+        "lento": "Índices congelados en OBS: consulta lenta, más barato"}
     assert cotizador.SIMPLE["viejo"] == "lento"
 
 
@@ -286,7 +288,7 @@ def test_lo_viejo_y_el_origen():
     r = cotizador.cotizar({"fuentes": [{"cantidad": 100, "retencion_dias": 365, "consulta_dias": 30}],
                            "viejo": "rapido", "origen": "otro_lugar"})
     assert r["entrada"]["resto"] == "cold" and r["cluster"]["cold"] and r["entrada"]["enlace"] == "vpn"
-    assert any("nodos cold" in x for x in r["explicacion"]) and any("VPN" in x for x in r["explicacion"])
+    assert any("nodos de datos cold" in x for x in r["explicacion"]) and any("VPN" in x for x in r["explicacion"])
 
 
 def test_el_tamano_de_los_nodos_depende_del_caso():
@@ -441,7 +443,7 @@ check('el total', html.includes('US$ 2.861') && html.includes('Total mensual'), 
 check('solo el total, los avisos y la calculadora', !html.includes('Dimensionamiento') && !html.includes('Detalle técnico')
   && !html.includes('Primer año') && !html.includes('Supuestos') && !html.includes('Anual'), html);
 check('sin los consejos', !html.includes('UN CONSEJO'), html);
-check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos hot')
+check('los renglones en castellano', html.includes('cot__lineas') && html.includes('Nodos de datos hot')
   && html.includes('4 × 16 vCPU · 32 GB · 1.300 GB de disco'), html);
 check('la calculadora, plegada', html.includes('<details class="cot__cargar">'), html);
 check('los logos de los servicios', html.includes('src="/static/servicios/css.svg"')
@@ -457,8 +459,8 @@ check('las zonas', html.includes('2 zonas (AZ)') && html.includes('<span class="
 check('sin párrafos de más', !html.includes('Lo que se pidió') && !html.includes('cot__explica'));
 check('los avisos', html.includes('cot__avisos'));
 check('precios de lista', html.includes('Precios de lista de LA-Santiago'));
-check('el texto', texto.includes('Total: US$ 2.861 por mes.') && texto.includes('Cluster: 4 nodos hot') && texto.includes('Lo que se pidió:')
-  && texto.includes('- Cloud Search Service 1 (Nodos hot): ') && texto.includes('    Required Duration: 1 month')
+check('el texto', texto.includes('Total: US$ 2.861 por mes.') && texto.includes('Cluster: 4 nodos de datos hot') && texto.includes('Lo que se pidió:')
+  && texto.includes('- Cloud Search Service 1 (Nodos de datos hot): ') && texto.includes('    Required Duration: 1 month')
   && texto.includes('Pago por uso:'), texto);
 const v = {VARIAS};
 html = cotizacionHTML(v); texto = textoDeLaCotizacion(v);
@@ -497,11 +499,11 @@ def test_el_formulario_no_habla_de_horario_ni_de_por_hora():
 
 
 def test_cada_item_de_la_calculadora_tiene_su_renglon_en_castellano():
-    """El resumen muestra un renglón por ítem («Nodos hot · 4 × 4 vCPU…»); los
+    """El resumen muestra un renglón por ítem («Nodos de datos hot · 4 × 4 vCPU…»); los
     campos en inglés quedan para cargar la calculadora."""
     r = cotizador.cotizar({"fuentes": [{"cantidad": 50, "unidad": "gb_dia", "retencion_dias": 30, "consulta_dias": 7}]})
     filas = [(ln["que"], ln["detalle"]) for ln in r["calculadora"]["lineas"]]
-    assert filas == [("Nodos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Índices congelados en OBS", "1.530 GB"),
+    assert filas == [("Nodos de datos hot", "4 × 4 vCPU · 16 GB · 360 GB de disco"), ("Índices congelados en OBS", "1.530 GB"),
                      ("Respaldo en OBS", "1.995 GB")]
     assert sum(ln["usd"] for ln in r["calculadora"]["lineas"]) == pytest.approx(r["calculadora"]["total"])
     for gb in (1, 500):  # la VPN va siempre por tráfico, sea chica o grande
